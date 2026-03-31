@@ -1,0 +1,63 @@
+@use 'variables' as *;
+
+@mixin respond-to($breakpoint) {
+  @if $breakpoint == sm { @media (min-width: $bp-sm) { @content; } }
+  @else if $breakpoint == md { @media (min-width: $bp-md) { @content; } }
+  @else if $breakpoint == lg { @media (min-width: $bp-lg) { @content; } }
+  @else if $breakpoint == xl { @media (min-width: $bp-xl) { @content; } }
+}
+
+@mixin card {
+  background: $color-surface;
+  border: $border-style;
+  border-radius: 0;
+  box-shadow: $shadow-md;
+}
+
+@mixin card-hover {
+  box-shadow: $shadow-lg;
+  transform: translate(-2px, -2px);
+}
+
+@mixin truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@mixin flex-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@mixin flex-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+@mixin brutalist-focus {
+  outline: 3px solid $color-primary;
+  outline-offset: 2px;
+}
+
+@mixin brutalist-badge($bg-color) {
+  display: inline-block;
+  padding: 2px $space-sm;
+  background: $bg-color;
+  border: $border-style;
+  border-radius: 0;
+  font-size: $font-size-xs;
+  font-weight: 700;
+  text-transform: uppercase;
+  font-family: $font-family;
+  letter-spacing: 0.05em;
+}
+
+@mixin heading-style {
+  font-family: $font-family;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}

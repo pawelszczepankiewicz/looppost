@@ -1,0 +1,652 @@
+<script setup lang="ts">
+import { useCampaign, useCampaignActions } from '~/composables/useCampaign';
+import { useUiStore } from '~/stores/ui';
+
+definePageMeta({ layout: 'default', middleware: ['auth'] });
+
+const route = useRoute();
+const campaignId = route.params.id as string;
+const uiStore = useUiStore();
+const { launch, pause, remove, clone, rename, update, isLoading, anyLoading } = useCampaignActions();
+
+const { campaign, variants, posts, insights, loading, listen } = useCampaign(campaignId);
+
+onMounted(() => {
+  listen();
+});
+
+const tab = ref<'overview' | 'variants' | 'posts' | 'insights'>('overview');
+const showDeleteModal = ref(false);
+const showEditModal = ref(false);
+const isEditingName = ref(false);
+const editName = ref('');
+
+const toneOptions = ['professional', 'casual', 'witty', 'authoritative', 'friendly', 'edgy'] as const;
+const postsPerDayOptions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+const editForm = ref({
+  goal: '',
+  targetAudience: '',
+  tone: '' as string,
+  topics: '',
+  callToAction: '',
+  linkUrl: '',
+  postsPerDay: 1,
+  autoApprove: false,
+});
+
+function openEditModal() {
+  if (!campaign.value) return;
+  editForm.value = {
+    goal: campaign.value.goal,
+    targetAudience: campaign.value.targetAudience,
+    tone: campaign.value.tone,
+    topics: campaign.value.topics.join(', '),
+    callToAction: campaign.value.callToAction,
+    linkUrl: campaign.value.linkUrl || '',
+    postsPerDay: campaign.value.postsPerDay,
+    autoApprove: campaign.value.autoApprove,
+  };
+  showEditModal.value = true;
+}
+
+async function handleUpdate() {
+  if (!campaign.value) return;
+  const c = campaign.value;
+  const form = editForm.value;
+
+  const parsedTopics = form.topics.split(',').map(t => t.trim()).filter(Boolean);
+
+  const changes: Record<string, unknown> = {};
+  if (form.goal !== c.goal) changes.goal = form.goal;
+  if (form.targetAudience !== c.targetAudience) changes.targetAudience = form.targetAudience;
+  if (form.tone !== c.tone) changes.tone = form.tone;
+  if (JSON.stringify(parsedTopics) !== JSON.stringify(c.topics)) changes.topics = parsedTopics;
+  if (form.callToAction !== c.callToAction) changes.callToAction = form.callToAction;
+  if (form.linkUrl !== (c.linkUrl || '')) changes.linkUrl = form.linkUrl;
+  if (form.postsPerDay !== c.postsPerDay) changes.postsPerDay = form.postsPerDay;
+  if (form.autoApprove !== c.autoApprove) changes.autoApprove = form.autoApprove;
+
+  if (Object.keys(changes).length === 0) {
+    showEditModal.value = false;
+    return;
+  }
+
+  try {
+    await update(campaignId, changes);
+    uiStore.showToast('Campaign updated', 'success');
+    showEditModal.value = false;
+  } catch (err: any) {
+    uiStore.showToast(err.message || 'Failed to update', 'error');
+  }
+}
+
+function startRename() {
+  editName.value = campaign.value?.name || '';
+  isEditingName.value = true;
+  nextTick(() => {
+    const input = document.querySelector('.rename-input') as HTMLInputElement;
+    input?.focus();
+    input?.select();
+  });
+}
+
+async function handleRename() {
+  const trimmed = editName.value.trim();
+  if (!trimmed || trimmed === campaign.value?.name) {
+    isEditingName.value = false;
+    return;
+  }
+  try {
+    await rename(campaignId, trimmed);
+    uiStore.showToast('Campaign renamed', 'success');
+  } catch (err: any) {
+    uiStore.showToast(err.message || 'Failed to rename', 'error');
+  }
+  isEditingName.value = false;
+}
+
+async function handleLaunch() {
+  try {
+    await launch(campaignId);
+    uiStore.showToast('Campaign launched!', 'success');
+  } catch (err: any) {
+    uiStore.showToast(err.message || 'Failed to launch', 'error');
+  }
+}
+
+async function handlePause() {
+  try {
+    await pause(campaignId);
+    uiStore.showToast('Campaign paused', 'info');
+  } catch (err: any) {
+    uiStore.showToast(err.message || 'Failed to pause', 'error');
+  }
+}
+
+async function handleDelete() {
+  try {
+    await remove(campaignId);
+    uiStore.showToast('Campaign deleted', 'success');
+    navigateTo('/campaigns');
+  } catch (err: any) {
+    uiStore.showToast(err.message || 'Failed to delete', 'error');
+  }
+  showDeleteModal.value = false;
+}
+
+async function handleClone() {
+  try {
+    const result = await clone(campaignId);
+    uiStore.showToast('Campaign cloned!', 'success');
+    navigateTo(`/campaigns/${result.campaignId}`);
+  } catch (err: any) {
+    uiStore.showToast(err.message || 'Failed to clone', 'error');
+  }
+}
+
+const pendingVariants = computed(() => variants.value.filter(v => v.status === 'generated'));
+const approvedVariants = computed(() => variants.value.filter(v => v.status === 'approved'));
+const rejectedVariants = computed(() => variants.value.filter(v => v.status === 'rejected'));
+
+const scheduledPosts = computed(() => posts.value.filter(p => p.status === 'scheduled' || p.status === 'pending_approval'));
+const publishedPosts = computed(() => posts.value.filter(p => p.status === 'published'));
+const failedPosts = computed(() => posts.value.filter(p => p.status === 'failed' || p.status === 'rate_limited'));
+
+// Pipeline activity indicator — shows when campaign is active but no content yet
+const isGenerating = ref(false);
+
+async function handleLaunchWithProgress() {
+  isGenerating.value = true;
+  await handleLaunch();
+}
+
+// Stop generating indicator when variants arrive
+watch(variants, (v) => {
+  if (v.length > 0) isGenerating.value = false;
+});
+
+// Also show generating state when campaign just became active with no variants
+watch(campaign, (c) => {
+  if (c?.status === 'active' && c.iteration === 0 && variants.value.length === 0) {
+    isGenerating.value = true;
+  }
+}, { immediate: true });
+</script>
+
+<template>
+  <div v-if="loading" style="text-align: center; padding: 3rem">
+    <LoadingSpinner />
+  </div>
+
+  <div v-else-if="!campaign" class="text-muted" style="padding: 3rem; text-align: center">
+    Campaign not found.
+  </div>
+
+  <div v-else>
+    <div style="display: flex; justify-content: space-between; align-items: center" class="mb-lg">
+      <div>
+        <div v-if="isEditingName" style="display: flex; gap: 0.5rem; align-items: center">
+          <input
+            v-model="editName"
+            class="rename-input"
+            @keyup.enter="handleRename"
+            @keyup.escape="isEditingName = false"
+          />
+          <BaseButton @click="handleRename" :loading="isLoading('rename').value">Save</BaseButton>
+          <BaseButton variant="secondary" @click="isEditingName = false">Cancel</BaseButton>
+        </div>
+        <h1 v-else class="campaign-title" @click="startRename" title="Click to rename">{{ campaign.name }}</h1>
+        <div style="display: flex; gap: 1rem; align-items: center" class="mt-sm">
+          <CampaignStatus :status="campaign.status" />
+          <span v-if="campaign.autoApprove" class="auto-pilot-badge">Auto-Pilot</span>
+          <span class="text-muted">Iteration {{ campaign.iteration }}</span>
+          <span class="text-muted">{{ campaign.platforms.join(', ') }}</span>
+        </div>
+      </div>
+      <div style="display: flex; gap: 0.5rem">
+        <BaseButton
+          v-if="campaign.status === 'draft' || campaign.status === 'paused'"
+          :loading="isLoading('launch').value"
+          :disabled="anyLoading"
+          @click="handleLaunchWithProgress"
+        >
+          Launch
+        </BaseButton>
+        <BaseButton
+          v-if="campaign.status === 'active'"
+          variant="secondary"
+          :loading="isLoading('pause').value"
+          :disabled="anyLoading"
+          @click="handlePause"
+        >
+          Pause
+        </BaseButton>
+        <BaseButton variant="secondary" :loading="isLoading('clone').value" :disabled="anyLoading" @click="handleClone">
+          Clone
+        </BaseButton>
+        <BaseButton
+          v-if="campaign.status !== 'active'"
+          variant="danger"
+          :disabled="anyLoading"
+          @click="showDeleteModal = true"
+        >
+          Delete
+        </BaseButton>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tabs mb-lg">
+      <button
+        v-for="t in ['overview', 'variants', 'posts', 'insights'] as const"
+        :key="t"
+        class="tabs__tab"
+        :class="{ 'is-active': tab === t }"
+        @click="tab = t"
+      >
+        {{ t }}
+        <span v-if="t === 'variants'" class="tabs__count">{{ variants.length }}</span>
+        <span v-if="t === 'posts'" class="tabs__count">{{ posts.length }}</span>
+        <span v-if="t === 'insights'" class="tabs__count">{{ insights.length }}</span>
+      </button>
+    </div>
+
+    <!-- Pipeline Activity -->
+    <div v-if="isGenerating" class="pipeline-activity mb-lg">
+      <div class="pipeline-activity__header">
+        <LoadingSpinner />
+        <span>AI Pipeline Running</span>
+      </div>
+      <div class="pipeline-steps">
+        <div class="pipeline-step is-done">
+          <span class="pipeline-step__icon">&#10003;</span>
+          <span>Campaign launched</span>
+        </div>
+        <div class="pipeline-step" :class="{ 'is-active': variants.length === 0 }">
+          <span class="pipeline-step__icon" v-if="variants.length > 0">&#10003;</span>
+          <span class="pipeline-step__dot" v-else />
+          <span>Generating content with AI</span>
+        </div>
+        <div class="pipeline-step" :class="{ 'is-active': variants.length > 0 && posts.length === 0 }">
+          <span class="pipeline-step__dot" />
+          <span>Creating post variants</span>
+        </div>
+        <div class="pipeline-step">
+          <span class="pipeline-step__dot" />
+          <span>Scheduling posts for publishing</span>
+        </div>
+      </div>
+      <p class="pipeline-activity__note">This usually takes 15–30 seconds. The page will update automatically.</p>
+    </div>
+
+    <!-- Overview Tab -->
+    <div v-if="tab === 'overview'">
+      <div style="display: flex; justify-content: flex-end" class="mb-md">
+        <BaseButton variant="secondary" @click="openEditModal">Edit</BaseButton>
+      </div>
+      <div class="grid-2">
+        <BaseCard>
+          <h3 class="mb-sm">Goal</h3>
+          <p class="text-secondary">{{ campaign.goal }}</p>
+        </BaseCard>
+        <BaseCard>
+          <h3 class="mb-sm">Target Audience</h3>
+          <p class="text-secondary">{{ campaign.targetAudience }}</p>
+        </BaseCard>
+        <BaseCard>
+          <h3 class="mb-sm">Tone</h3>
+          <p class="text-secondary">{{ campaign.tone }}</p>
+        </BaseCard>
+        <BaseCard>
+          <h3 class="mb-sm">Schedule</h3>
+          <p class="text-secondary">{{ campaign.postsPerDay }} posts/day</p>
+        </BaseCard>
+      </div>
+
+      <!-- Quick Stats -->
+      <div class="grid-4 mt-lg">
+        <MetricCard label="Total Variants" :value="variants.length" format="raw" />
+        <MetricCard label="Published" :value="publishedPosts.length" format="raw" />
+        <MetricCard label="Scheduled" :value="scheduledPosts.length" format="raw" />
+        <MetricCard label="Failed" :value="failedPosts.length" format="raw" />
+      </div>
+    </div>
+
+    <!-- Variants Tab -->
+    <div v-if="tab === 'variants'">
+      <div v-if="pendingVariants.length > 0" class="mb-lg">
+        <h3 class="mb-md">Pending Review ({{ pendingVariants.length }})</h3>
+        <VariantPreview
+          v-for="v in pendingVariants"
+          :key="v.id"
+          :variant="v"
+          :campaign-id="campaignId"
+          editable
+        />
+      </div>
+
+      <div v-if="approvedVariants.length > 0" class="mb-lg">
+        <h3 class="mb-md">Approved ({{ approvedVariants.length }})</h3>
+        <VariantPreview v-for="v in approvedVariants" :key="v.id" :variant="v" :campaign-id="campaignId" />
+      </div>
+
+      <div v-if="rejectedVariants.length > 0" class="mb-lg">
+        <h3 class="mb-md">Rejected ({{ rejectedVariants.length }})</h3>
+        <VariantPreview v-for="v in rejectedVariants" :key="v.id" :variant="v" :campaign-id="campaignId" />
+      </div>
+
+      <div v-if="variants.length > 0 && pendingVariants.length === 0 && approvedVariants.length === 0 && rejectedVariants.length === 0">
+        <VariantPreview v-for="v in variants" :key="v.id" :variant="v" :campaign-id="campaignId" />
+      </div>
+
+      <p v-if="variants.length === 0" class="text-muted">No variants generated yet.</p>
+    </div>
+
+    <!-- Posts Tab -->
+    <div v-if="tab === 'posts'">
+      <PerformanceTable :posts="posts" />
+      <p v-if="posts.length === 0" class="text-muted">No posts yet.</p>
+    </div>
+
+    <!-- Insights Tab -->
+    <div v-if="tab === 'insights'">
+      <InsightCard v-for="i in insights" :key="i.id" :insight="i" />
+      <p v-if="insights.length === 0" class="text-muted">No insights yet. The learning engine generates insights after the first iteration.</p>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <BaseModal :open="showDeleteModal" title="Delete Campaign" @close="showDeleteModal = false">
+      <p class="mb-lg">Are you sure you want to delete <strong>{{ campaign.name }}</strong>? This will permanently remove all variants, posts, and insights. This action cannot be undone.</p>
+      <div style="display: flex; gap: 0.5rem; justify-content: flex-end">
+        <BaseButton variant="secondary" @click="showDeleteModal = false">Cancel</BaseButton>
+        <BaseButton variant="danger" :loading="isLoading('delete').value" @click="handleDelete">Delete Forever</BaseButton>
+      </div>
+    </BaseModal>
+
+    <!-- Edit Campaign Modal -->
+    <BaseModal :open="showEditModal" title="Edit Campaign" @close="showEditModal = false">
+      <form class="edit-form" @submit.prevent="handleUpdate">
+        <div class="edit-form__field">
+          <label class="edit-form__label" for="edit-goal">Goal</label>
+          <textarea id="edit-goal" v-model="editForm.goal" class="edit-form__textarea" rows="3" />
+        </div>
+
+        <div class="edit-form__field">
+          <label class="edit-form__label" for="edit-audience">Target Audience</label>
+          <input id="edit-audience" v-model="editForm.targetAudience" class="edit-form__input" type="text" />
+        </div>
+
+        <div class="edit-form__field">
+          <label class="edit-form__label" for="edit-tone">Tone</label>
+          <select id="edit-tone" v-model="editForm.tone" class="edit-form__input">
+            <option v-for="t in toneOptions" :key="t" :value="t">{{ t }}</option>
+          </select>
+        </div>
+
+        <div class="edit-form__field">
+          <label class="edit-form__label" for="edit-topics">Topics <span class="text-muted">(comma-separated)</span></label>
+          <input id="edit-topics" v-model="editForm.topics" class="edit-form__input" type="text" />
+        </div>
+
+        <div class="edit-form__field">
+          <label class="edit-form__label" for="edit-cta">Call to Action</label>
+          <input id="edit-cta" v-model="editForm.callToAction" class="edit-form__input" type="text" />
+        </div>
+
+        <div class="edit-form__field">
+          <label class="edit-form__label" for="edit-link">Link URL</label>
+          <input id="edit-link" v-model="editForm.linkUrl" class="edit-form__input" type="text" placeholder="https://" />
+        </div>
+
+        <div class="edit-form__row">
+          <div class="edit-form__field" style="flex: 1">
+            <label class="edit-form__label" for="edit-ppd">Posts per Day</label>
+            <select id="edit-ppd" v-model.number="editForm.postsPerDay" class="edit-form__input">
+              <option v-for="n in postsPerDayOptions" :key="n" :value="n">{{ n }}</option>
+            </select>
+          </div>
+          <div class="edit-form__field" style="flex: 1">
+            <label class="edit-form__checkbox">
+              <input type="checkbox" v-model="editForm.autoApprove" />
+              <span>Auto-Pilot</span>
+            </label>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 0.5rem; justify-content: flex-end" class="mt-lg">
+          <BaseButton variant="secondary" type="button" @click="showEditModal = false">Cancel</BaseButton>
+          <BaseButton type="submit" :loading="isLoading('update').value">Save Changes</BaseButton>
+        </div>
+      </form>
+    </BaseModal>
+  </div>
+</template>
+
+<style lang="scss" scoped>
+.tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: $border-style-heavy;
+
+  &__tab {
+    padding: $space-sm $space-lg;
+    background: none;
+    border: $border-style;
+    border-bottom: none;
+    margin-bottom: -3px;
+    color: $color-text-secondary;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    font-family: $font-family;
+
+    & + & { margin-left: -2px; }
+
+    &.is-active {
+      background: $color-primary;
+      color: #000000;
+      border-bottom-color: $color-primary;
+      position: relative;
+      z-index: 1;
+    }
+
+    &:hover:not(.is-active) { background: #000000; color: #FFFFFF; }
+  }
+
+  &__count {
+    font-size: $font-size-xs;
+    background: #000000;
+    color: #FFFFFF;
+    padding: 1px 6px;
+    border-radius: 0;
+    margin-left: $space-xs;
+    font-weight: 700;
+  }
+}
+
+.pipeline-activity {
+  border: 3px solid $color-primary;
+  padding: $space-lg;
+  background: $color-surface;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: $space-md;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-size: $font-size-lg;
+    margin-bottom: $space-lg;
+    color: $color-primary;
+  }
+
+  &__note {
+    margin-top: $space-md;
+    font-size: $font-size-sm;
+    color: $color-text-muted;
+  }
+}
+
+.pipeline-steps {
+  display: flex;
+  flex-direction: column;
+  gap: $space-sm;
+  padding-left: $space-sm;
+}
+
+.pipeline-step {
+  display: flex;
+  align-items: center;
+  gap: $space-md;
+  font-size: $font-size-sm;
+  color: $color-text-muted;
+
+  &__icon {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: $font-size-base;
+    color: $color-primary;
+  }
+
+  &__dot {
+    width: 10px;
+    height: 10px;
+    min-width: 10px;
+    border: 2px solid $color-text-muted;
+    margin: 0 7px;
+  }
+
+  &.is-done {
+    color: $color-primary;
+    font-weight: 700;
+  }
+
+  &.is-active {
+    color: $color-text;
+    font-weight: 700;
+
+    .pipeline-step__dot {
+      border-color: $color-primary;
+      background: $color-primary;
+      animation: pulse 1.5s infinite;
+    }
+  }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.auto-pilot-badge {
+  font-size: $font-size-xs;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: $color-primary;
+  color: #000000;
+  padding: 2px 8px;
+  border: 2px solid #000000;
+}
+
+.campaign-title {
+  cursor: pointer;
+  border-bottom: 2px dashed transparent;
+  transition: border-color 0.15s;
+
+  &:hover {
+    border-bottom-color: $color-text-muted;
+  }
+}
+
+.rename-input {
+  font-family: $font-family;
+  font-size: $font-size-xl;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: $color-surface;
+  border: 3px solid $color-primary;
+  padding: $space-xs $space-sm;
+  color: $color-text;
+  width: 100%;
+  max-width: 500px;
+
+  &:focus {
+    outline: none;
+    box-shadow: 4px 4px 0 $color-primary;
+  }
+}
+
+.edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: $space-md;
+
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: $space-xs;
+  }
+
+  &__label {
+    font-weight: 700;
+    font-size: $font-size-sm;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  &__input,
+  &__textarea {
+    font-family: $font-family;
+    font-size: $font-size-base;
+    background: $color-surface;
+    border: 2px solid $color-border;
+    padding: $space-sm;
+    color: $color-text;
+    width: 100%;
+
+    &:focus {
+      outline: none;
+      border-color: $color-primary;
+    }
+  }
+
+  &__textarea {
+    resize: vertical;
+    min-height: 60px;
+  }
+
+  &__row {
+    display: flex;
+    gap: $space-lg;
+    align-items: flex-end;
+  }
+
+  &__checkbox {
+    display: flex;
+    align-items: center;
+    gap: $space-sm;
+    cursor: pointer;
+    font-weight: 700;
+    font-size: $font-size-sm;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding-bottom: $space-sm;
+
+    input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: $color-primary;
+      cursor: pointer;
+    }
+  }
+}
+</style>

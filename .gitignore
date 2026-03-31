@@ -1,0 +1,31 @@
+node_modules/
+.output/
+.nuxt/
+dist/
+lib/
+*.log
+.env
+.env.*
+!.env.example
+functions/lib/
+.firebase/
+*.tsbuildinfo
+*-firebase-adminsdk-*.json
+*.json.bak
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Claude Code
+.claude/
+
+# Firebase emulator data
+firebase-export*/
+
+# Coverage
+coverage/

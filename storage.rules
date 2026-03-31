@@ -1,0 +1,15 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Campaign images: readable by anyone (for social media publishing), writable only by Cloud Functions
+    match /campaigns/{campaignId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if false; // Cloud Functions use admin SDK, bypasses rules
+    }
+
+    // Default: deny all
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
