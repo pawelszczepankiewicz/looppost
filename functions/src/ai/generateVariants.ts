@@ -7,6 +7,7 @@ import { TIER_LIMITS, type Tier } from '../config/constants';
 import { checkUsageLimit, incrementUsage } from '../middleware/tierCheck';
 import { buildGenerationPrompt } from './prompts/postGeneration';
 import { parseJsonFromText } from '../utils/helpers';
+import { scrapeUrls } from '../utils/scrapeUrl';
 
 const pubsub = new PubSub();
 
@@ -35,7 +36,10 @@ export const generateVariants = onMessagePublished(
     const orgDoc = await db.collection('organizations').doc(campaign.orgId).get();
     const orgData = orgDoc.data()!;
     const tier = orgData.tier as Tier;
-    const variantCount = TIER_LIMITS[tier].variantsPerGeneration;
+    const tierMax = TIER_LIMITS[tier].variantsPerGeneration;
+    const variantCount = campaign.variantsPerIteration
+      ? Math.min(campaign.variantsPerIteration, tierMax)
+      : tierMax;
     const autoPublish = orgData.settings?.autoPublish !== false; // default true for backward compat
     const autoApprove = campaign.autoApprove === true;
 
@@ -57,6 +61,11 @@ export const generateVariants = onMessagePublished(
 
     const newIteration = campaign.iteration + 1;
 
+    // Scrape knowledge base URLs if provided
+    const knowledgeBase = (campaign.knowledgeBaseUrls?.length > 0)
+      ? await scrapeUrls(campaign.knowledgeBaseUrls)
+      : undefined;
+
     // Generate for each platform
     for (const platform of campaign.platforms as string[]) {
       const prompt = buildGenerationPrompt({
@@ -65,6 +74,7 @@ export const generateVariants = onMessagePublished(
         previousInsights: insights as any[],
         learningEntries: learningEntries as any[],
         variantCount,
+        knowledgeBase,
       });
 
       const response = await anthropic.messages.create({
@@ -137,13 +147,8 @@ export const generateVariants = onMessagePublished(
       updatedAt: FieldValue.serverTimestamp(),
     });
 
-    // Trigger image generation
+    // Trigger image generation (which triggers publishing when done)
     await pubsub.topic('image.generate').publishMessage({
-      json: { campaignId, iteration: newIteration },
-    });
-
-    // Trigger publishing (with slight delay to allow images to generate)
-    await pubsub.topic('campaign.publish').publishMessage({
       json: { campaignId, iteration: newIteration },
     });
   }

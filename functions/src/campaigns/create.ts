@@ -4,7 +4,7 @@ import { db } from '../config/firebase';
 import { requireAuth } from '../middleware/auth';
 import { checkActiveCampaignLimit, checkPlatformAccess } from '../middleware/tierCheck';
 import { campaignSchema } from '../utils/validators';
-import type { Tier } from '../config/constants';
+import { TIER_LIMITS, type Tier } from '../config/constants';
 
 export const createCampaign = onCall(async (request) => {
   const ctx = await requireAuth(request);
@@ -41,6 +41,10 @@ export const createCampaign = onCall(async (request) => {
     maxIterations: null,
     isSelfPromo: false,
     autoApprove: validated.autoApprove,
+    variantsPerIteration: Math.min(validated.variantsPerIteration, TIER_LIMITS[ctx.tier as Tier].variantsPerGeneration),
+    language: validated.language,
+    imageDirection: validated.imageDirection || '',
+    knowledgeBaseUrls: validated.knowledgeBaseUrls || [],
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
     launchedAt: null,

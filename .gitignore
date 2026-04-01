@@ -29,3 +29,6 @@ firebase-export*/
 
 # Coverage
 coverage/
+
+# Local admin dashboard (dev tool)
+admin-dashboard/

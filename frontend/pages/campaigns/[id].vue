@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { useCampaign, useCampaignActions } from '~/composables/useCampaign';
 import { useUiStore } from '~/stores/ui';
+import { formatDateTime } from '~/utils/formatters';
 
 definePageMeta({ layout: 'default', middleware: ['auth'] });
 
 const route = useRoute();
 const campaignId = route.params.id as string;
 const uiStore = useUiStore();
-const { launch, pause, remove, clone, rename, update, isLoading, anyLoading } = useCampaignActions();
+const { launch, pause, remove, clone, rename, update, markPostDeleted, isLoading, anyLoading } = useCampaignActions();
 
 const { campaign, variants, posts, insights, loading, listen } = useCampaign(campaignId);
 
@@ -22,6 +23,12 @@ const isEditingName = ref(false);
 const editName = ref('');
 
 const toneOptions = ['professional', 'casual', 'witty', 'authoritative', 'friendly', 'edgy'] as const;
+const languageOptions = [
+  'English', 'Spanish', 'French', 'German', 'Italian', 'Portuguese',
+  'Dutch', 'Polish', 'Swedish', 'Norwegian', 'Danish', 'Finnish',
+  'Czech', 'Romanian', 'Hungarian', 'Japanese', 'Korean', 'Chinese',
+  'Arabic', 'Hindi', 'Turkish', 'Ukrainian', 'Russian',
+];
 const postsPerDayOptions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 const editForm = ref({
@@ -32,6 +39,10 @@ const editForm = ref({
   callToAction: '',
   linkUrl: '',
   postsPerDay: 1,
+  variantsPerIteration: 5,
+  language: 'English',
+  imageDirection: '',
+  knowledgeBaseUrls: '',
   autoApprove: false,
 });
 
@@ -45,6 +56,10 @@ function openEditModal() {
     callToAction: campaign.value.callToAction,
     linkUrl: campaign.value.linkUrl || '',
     postsPerDay: campaign.value.postsPerDay,
+    variantsPerIteration: campaign.value.variantsPerIteration || 5,
+    language: campaign.value.language || 'English',
+    imageDirection: campaign.value.imageDirection || '',
+    knowledgeBaseUrls: (campaign.value.knowledgeBaseUrls || []).join('\n'),
     autoApprove: campaign.value.autoApprove,
   };
   showEditModal.value = true;
@@ -65,6 +80,11 @@ async function handleUpdate() {
   if (form.callToAction !== c.callToAction) changes.callToAction = form.callToAction;
   if (form.linkUrl !== (c.linkUrl || '')) changes.linkUrl = form.linkUrl;
   if (form.postsPerDay !== c.postsPerDay) changes.postsPerDay = form.postsPerDay;
+  if (form.variantsPerIteration !== (c.variantsPerIteration || 5)) changes.variantsPerIteration = form.variantsPerIteration;
+  if (form.language !== (c.language || 'English')) changes.language = form.language;
+  if (form.imageDirection !== (c.imageDirection || '')) changes.imageDirection = form.imageDirection;
+  const parsedUrls = form.knowledgeBaseUrls.split('\n').map((u: string) => u.trim()).filter(Boolean);
+  if (JSON.stringify(parsedUrls) !== JSON.stringify(c.knowledgeBaseUrls || [])) changes.knowledgeBaseUrls = parsedUrls;
   if (form.autoApprove !== c.autoApprove) changes.autoApprove = form.autoApprove;
 
   if (Object.keys(changes).length === 0) {
@@ -145,10 +165,33 @@ async function handleClone() {
   }
 }
 
-const pendingVariants = computed(() => variants.value.filter(v => v.status === 'generated'));
-const approvedVariants = computed(() => variants.value.filter(v => v.status === 'approved'));
-const rejectedVariants = computed(() => variants.value.filter(v => v.status === 'rejected'));
+async function handleMarkPostDeleted(postId: string) {
+  try {
+    await markPostDeleted(campaignId, postId);
+    uiStore.showToast('Post marked as deleted from platform', 'success');
+  } catch (err: any) {
+    uiStore.showToast(err.message || 'Failed to mark post', 'error');
+  }
+}
 
+// Derive effective variant status from posts (handles stale variant docs)
+function effectiveStatus(v: { id: string; status: string }) {
+  const vPosts = posts.value.filter(p => p.variantId === v.id);
+  if (vPosts.length === 0) return v.status;
+  if (vPosts.every(p => ['deleted_from_platform', 'canceled', 'failed'].includes(p.status))) return 'deleted_from_platform';
+  if (vPosts.some(p => p.status === 'published')) return 'published';
+  return v.status;
+}
+
+// Enrich variants with effective status so VariantPreview badges are correct
+const enrichedVariants = computed(() => variants.value.map(v => ({ ...v, status: effectiveStatus(v) })));
+const activeVariants = computed(() => enrichedVariants.value.filter(v => v.status !== 'deleted_from_platform'));
+const pendingVariants = computed(() => activeVariants.value.filter(v => v.status === 'generated'));
+const approvedVariants = computed(() => activeVariants.value.filter(v => v.status === 'approved'));
+const rejectedVariants = computed(() => activeVariants.value.filter(v => v.status === 'rejected'));
+const publishedVariants = computed(() => activeVariants.value.filter(v => v.status === 'published'));
+
+const activePosts = computed(() => posts.value.filter(p => p.status !== 'deleted_from_platform'));
 const scheduledPosts = computed(() => posts.value.filter(p => p.status === 'scheduled' || p.status === 'pending_approval'));
 const publishedPosts = computed(() => posts.value.filter(p => p.status === 'published'));
 const failedPosts = computed(() => posts.value.filter(p => p.status === 'failed' || p.status === 'rate_limited'));
@@ -246,8 +289,8 @@ watch(campaign, (c) => {
         @click="tab = t"
       >
         {{ t }}
-        <span v-if="t === 'variants'" class="tabs__count">{{ variants.length }}</span>
-        <span v-if="t === 'posts'" class="tabs__count">{{ posts.length }}</span>
+        <span v-if="t === 'variants'" class="tabs__count">{{ activeVariants.length }}</span>
+        <span v-if="t === 'posts'" class="tabs__count">{{ activePosts.length }}</span>
         <span v-if="t === 'insights'" class="tabs__count">{{ insights.length }}</span>
       </button>
     </div>
@@ -295,13 +338,18 @@ watch(campaign, (c) => {
           <p class="text-secondary">{{ campaign.targetAudience }}</p>
         </BaseCard>
         <BaseCard>
-          <h3 class="mb-sm">Tone</h3>
-          <p class="text-secondary">{{ campaign.tone }}</p>
+          <h3 class="mb-sm">Tone & Language</h3>
+          <p class="text-secondary">{{ campaign.tone }} / {{ campaign.language || 'English' }}</p>
         </BaseCard>
         <BaseCard>
           <h3 class="mb-sm">Schedule</h3>
-          <p class="text-secondary">{{ campaign.postsPerDay }} posts/day</p>
+          <p class="text-secondary">{{ campaign.postsPerDay }} posts/day, {{ campaign.variantsPerIteration || '—' }} variants/iteration</p>
         </BaseCard>
+      </div>
+
+      <!-- Next Batch -->
+      <div v-if="campaign.status === 'active' && campaign.nextGenerationAt" class="next-batch mt-lg">
+        <strong>Next batch:</strong> {{ formatDateTime(campaign.nextGenerationAt) }}
       </div>
 
       <!-- Quick Stats -->
@@ -336,17 +384,22 @@ watch(campaign, (c) => {
         <VariantPreview v-for="v in rejectedVariants" :key="v.id" :variant="v" :campaign-id="campaignId" />
       </div>
 
-      <div v-if="variants.length > 0 && pendingVariants.length === 0 && approvedVariants.length === 0 && rejectedVariants.length === 0">
-        <VariantPreview v-for="v in variants" :key="v.id" :variant="v" :campaign-id="campaignId" />
+      <div v-if="publishedVariants.length > 0" class="mb-lg">
+        <h3 class="mb-md">Published ({{ publishedVariants.length }})</h3>
+        <VariantPreview v-for="v in publishedVariants" :key="v.id" :variant="v" :campaign-id="campaignId" />
       </div>
 
-      <p v-if="variants.length === 0" class="text-muted">No variants generated yet.</p>
+      <div v-if="activeVariants.length > 0 && pendingVariants.length === 0 && approvedVariants.length === 0 && rejectedVariants.length === 0 && publishedVariants.length === 0">
+        <VariantPreview v-for="v in activeVariants" :key="v.id" :variant="v" :campaign-id="campaignId" />
+      </div>
+
+      <p v-if="activeVariants.length === 0" class="text-muted">No variants generated yet.</p>
     </div>
 
     <!-- Posts Tab -->
     <div v-if="tab === 'posts'">
-      <PerformanceTable :posts="posts" />
-      <p v-if="posts.length === 0" class="text-muted">No posts yet.</p>
+      <PerformanceTable :posts="activePosts" :campaign-id="campaignId" @mark-deleted="handleMarkPostDeleted" />
+      <p v-if="activePosts.length === 0" class="text-muted">No posts yet.</p>
     </div>
 
     <!-- Insights Tab -->
@@ -385,6 +438,13 @@ watch(campaign, (c) => {
         </div>
 
         <div class="edit-form__field">
+          <label class="edit-form__label" for="edit-language">Language</label>
+          <select id="edit-language" v-model="editForm.language" class="edit-form__input">
+            <option v-for="l in languageOptions" :key="l" :value="l">{{ l }}</option>
+          </select>
+        </div>
+
+        <div class="edit-form__field">
           <label class="edit-form__label" for="edit-topics">Topics <span class="text-muted">(comma-separated)</span></label>
           <input id="edit-topics" v-model="editForm.topics" class="edit-form__input" type="text" />
         </div>
@@ -399,6 +459,16 @@ watch(campaign, (c) => {
           <input id="edit-link" v-model="editForm.linkUrl" class="edit-form__input" type="text" placeholder="https://" />
         </div>
 
+        <div class="edit-form__field">
+          <label class="edit-form__label" for="edit-imgdir">Image Direction <span class="text-muted">(optional)</span></label>
+          <textarea id="edit-imgdir" v-model="editForm.imageDirection" class="edit-form__textarea" rows="2" placeholder="e.g., Use flat illustrations with blue/purple palette, include abstract tech elements" />
+        </div>
+
+        <div class="edit-form__field">
+          <label class="edit-form__label" for="edit-kb">Knowledge Base URLs <span class="text-muted">(one per line, max 5)</span></label>
+          <textarea id="edit-kb" v-model="editForm.knowledgeBaseUrls" class="edit-form__textarea" rows="3" placeholder="https://yoursite.com/about&#10;https://yoursite.com/product" />
+        </div>
+
         <div class="edit-form__row">
           <div class="edit-form__field" style="flex: 1">
             <label class="edit-form__label" for="edit-ppd">Posts per Day</label>
@@ -407,11 +477,18 @@ watch(campaign, (c) => {
             </select>
           </div>
           <div class="edit-form__field" style="flex: 1">
-            <label class="edit-form__checkbox">
-              <input type="checkbox" v-model="editForm.autoApprove" />
-              <span>Auto-Pilot</span>
-            </label>
+            <label class="edit-form__label" for="edit-vpi">Variants per Iteration</label>
+            <select id="edit-vpi" v-model.number="editForm.variantsPerIteration" class="edit-form__input">
+              <option v-for="n in 10" :key="n" :value="n">{{ n }}</option>
+            </select>
           </div>
+        </div>
+
+        <div class="edit-form__field">
+          <label class="edit-form__checkbox">
+            <input type="checkbox" v-model="editForm.autoApprove" />
+            <span>Auto-Pilot</span>
+          </label>
         </div>
 
         <div style="display: flex; gap: 0.5rem; justify-content: flex-end" class="mt-lg">
@@ -648,5 +725,14 @@ watch(campaign, (c) => {
       cursor: pointer;
     }
   }
+}
+
+.next-batch {
+  padding: $space-md $space-lg;
+  border: 3px solid $color-primary;
+  background: $color-surface;
+  font-size: $font-size-sm;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 </style>

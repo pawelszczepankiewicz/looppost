@@ -6,11 +6,14 @@ interface GenerationPromptParams {
     topics: string[];
     callToAction: string;
     linkUrl: string | null;
+    language?: string;
+    imageDirection?: string;
   };
   platform: string;
   previousInsights: Array<{ summary: string; directives: string[] }>;
   learningEntries: Array<{ pattern: string; confidence: number; platformApplicability: string[] }>;
   variantCount: number;
+  knowledgeBase?: string;
 }
 
 const PLATFORM_CONSTRAINTS: Record<string, string> = {
@@ -20,7 +23,7 @@ const PLATFORM_CONSTRAINTS: Record<string, string> = {
 };
 
 export function buildGenerationPrompt(params: GenerationPromptParams): string {
-  const { campaign, platform, previousInsights, learningEntries, variantCount } = params;
+  const { campaign, platform, previousInsights, learningEntries, variantCount, knowledgeBase } = params;
 
   const insightsSummary = previousInsights.length > 0
     ? previousInsights.map(i => `- ${i.summary}`).join('\n')
@@ -38,7 +41,12 @@ export function buildGenerationPrompt(params: GenerationPromptParams): string {
     .map(e => `- ${e.pattern} (confidence: ${(e.confidence * 100).toFixed(0)}%)`)
     .join('\n');
 
+  const today = new Date().toISOString().split('T')[0];
+
   return `You are a social media marketing expert creating content for ${platform}.
+
+## Current Date
+Today is ${today}. Always reference the correct year and context when writing time-sensitive content.
 
 ## Campaign Brief
 - Goal: ${campaign.goal}
@@ -51,7 +59,7 @@ ${campaign.linkUrl ? `- Link: ${campaign.linkUrl}` : ''}
 ## Platform: ${platform.toUpperCase()}
 ${PLATFORM_CONSTRAINTS[platform] || ''}
 
-## Performance Insights from Previous Iterations
+${knowledgeBase ? `## Knowledge Base (product/brand context — use this as source of truth)\n${knowledgeBase}\n` : ''}## Performance Insights from Previous Iterations
 ${insightsSummary}
 
 ## Directives to Apply
@@ -59,6 +67,9 @@ ${directivesList || 'None yet.'}
 
 ## Known Winning Patterns
 ${patterns || 'No patterns established yet.'}
+
+## Language
+Write ALL post content in ${campaign.language || 'English'}. This is mandatory — every variant must be in this language.
 
 ## Instructions
 Generate exactly ${variantCount} distinct post variants for ${platform}.
@@ -69,7 +80,7 @@ Each variant MUST:
 3. Incorporate winning patterns where applicable
 4. Include the call to action naturally
 
-For each variant, also suggest an image concept (1 sentence) that would complement the text.
+For each variant, also suggest an image concept (1 sentence) that would complement the text.${campaign.imageDirection ? `\n5. Image concepts MUST follow this direction: ${campaign.imageDirection}` : ''}
 
 ## Output Format (strict JSON, no markdown fences)
 {

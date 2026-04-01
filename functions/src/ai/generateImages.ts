@@ -1,8 +1,11 @@
 import { onMessagePublished } from 'firebase-functions/v2/pubsub';
+import { PubSub } from '@google-cloud/pubsub';
 import { db, storage } from '../config/firebase';
 import { checkUsageLimit, incrementUsage } from '../middleware/tierCheck';
 import { buildImagePrompt } from './prompts/imagePrompts';
 import { GoogleAuth } from 'google-auth-library';
+
+const pubsub = new PubSub();
 
 const PROJECT_ID = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || 'conmation';
 const LOCATION = 'us-central1';
@@ -63,6 +66,15 @@ export const generateImages = onMessagePublished(
 
     const campaign = campaignDoc.data()!;
 
+    // Skip image generation for Twitter-only campaigns (Twitter doesn't support image posts)
+    const platforms: string[] = campaign.platforms || [];
+    if (platforms.length === 1 && platforms[0] === 'twitter') {
+      await pubsub.topic('campaign.publish').publishMessage({
+        json: { campaignId, iteration },
+      });
+      return;
+    }
+
     // Get variants that need images
     const variantsSnap = await campaignRef.collection('variants')
       .where('iteration', '==', iteration)
@@ -82,7 +94,7 @@ export const generateImages = onMessagePublished(
         const platform = Object.keys(variant.textContent || {})
           .find(k => variant.textContent[k] !== null) || 'twitter';
 
-        const enhancedPrompt = buildImagePrompt(variant.imagePrompt, platform);
+        const enhancedPrompt = buildImagePrompt(variant.imagePrompt, platform, campaign.imageDirection);
 
         const imageBuffer = await generateImageWithImagen(enhancedPrompt);
 
@@ -115,5 +127,10 @@ export const generateImages = onMessagePublished(
         // Non-fatal: posts publish without images
       }
     }
+
+    // Trigger publishing now that images are ready
+    await pubsub.topic('campaign.publish').publishMessage({
+      json: { campaignId, iteration },
+    });
   }
 );

@@ -4,7 +4,7 @@ import { db } from '../config/firebase';
 import { publishToFacebook } from './facebook';
 import { publishToTwitter } from './twitter';
 import { publishToLinkedIn } from './linkedin';
-import { incrementUsage } from '../middleware/tierCheck';
+import { checkUsageLimit, incrementUsage } from '../middleware/tierCheck';
 import { canPublish } from '../middleware/rateLimit';
 import { withRetry } from '../utils/retry';
 import type { Platform } from '../config/constants';
@@ -27,6 +27,15 @@ async function publishSinglePost(postId: string, campaignId: string): Promise<vo
 
   // Skip rejected variants
   if (post.status === 'rejected') {
+    return;
+  }
+
+  // Check monthly post limit before publishing
+  try {
+    await checkUsageLimit(post.orgId, 'postsPerMonth');
+  } catch {
+    console.log(`Monthly post limit reached for org ${post.orgId}, skipping post ${postId}`);
+    await postRef.update({ status: 'rate_limited' });
     return;
   }
 
@@ -54,6 +63,12 @@ async function publishSinglePost(postId: string, campaignId: string): Promise<vo
       publishedUrl: result.publishedUrl,
       publishedAt: FieldValue.serverTimestamp(),
     });
+
+    // Update variant status to published
+    if (post.variantId) {
+      const variantRef = db.collection('campaigns').doc(campaignId).collection('variants').doc(post.variantId);
+      await variantRef.update({ status: 'published' });
+    }
 
     await incrementUsage(post.orgId, 'postsThisMonth');
   } catch (err) {

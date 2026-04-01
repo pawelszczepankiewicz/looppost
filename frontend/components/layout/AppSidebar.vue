@@ -13,6 +13,7 @@ const navItems = [
   { path: '/accounts', label: 'Accounts', icon: 'link' },
   { path: '/billing', label: 'Billing', icon: 'credit-card' },
   { path: '/settings', label: 'Settings', icon: 'settings' },
+  { path: '/feedback', label: 'Feedback', icon: 'message-square' },
 ];
 
 function isActive(path: string) {

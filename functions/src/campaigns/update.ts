@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../config/firebase';
 import { requireAuth } from '../middleware/auth';
 import { campaignUpdateSchema } from '../utils/validators';
+import { TIER_LIMITS, type Tier } from '../config/constants';
 
 export const updateCampaign = onCall(async (request) => {
   const ctx = await requireAuth(request);
@@ -30,6 +31,12 @@ export const updateCampaign = onCall(async (request) => {
 
   if (campaignDoc.data()!.orgId !== ctx.orgId) {
     throw new HttpsError('permission-denied', 'Not your campaign');
+  }
+
+  // Clamp variantsPerIteration to tier max
+  if (parsed.data.variantsPerIteration != null) {
+    const tierMax = TIER_LIMITS[ctx.tier as Tier].variantsPerGeneration;
+    parsed.data.variantsPerIteration = Math.min(parsed.data.variantsPerIteration, tierMax);
   }
 
   await campaignRef.update({

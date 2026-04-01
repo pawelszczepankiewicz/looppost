@@ -35,6 +35,8 @@ export { cloneCampaign } from './campaigns/clone';
 export { updateVariant } from './campaigns/updateVariant';
 export { renameCampaign } from './campaigns/rename';
 export { updateCampaign } from './campaigns/update';
+export { markPostDeleted } from './campaigns/markPostDeleted';
+export { fixVariantStatuses } from './campaigns/fixVariantStatuses';
 export { updateCampaignStatus } from './campaigns/lifecycle';
 export { bootstrapSelfPromotion } from './campaigns/selfPromo';
 
@@ -50,6 +52,9 @@ export { getCampaignInsights } from './ai/generateInsights';
 export { ingestAnalytics } from './analytics/ingest';
 export { getAggregatedAnalytics } from './analytics/aggregate';
 export { scheduledAnalyticsPull } from './analytics/scheduled';
+
+// ─── Feedback ───
+export { submitFeedback } from './feedback/submit';
 
 // ─── Autonomous Loop ───
 export { loopOrchestrator } from './loop/orchestrator';

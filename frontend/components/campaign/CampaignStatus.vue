@@ -16,6 +16,7 @@ const colors: Record<string, string> = {
   pending_approval: 'muted',
   rate_limited: 'warning',
   canceled: 'muted',
+  deleted_from_platform: 'danger',
 };
 </script>
 

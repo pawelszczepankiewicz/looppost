@@ -61,12 +61,16 @@ Analyze the performance data and identify:
 
 export function buildMutationPrompt(
   topVariants: Array<{ textContent: Record<string, string | null>; tags: string[] }>,
-  insight: { summary: string; directives: string[] } | null
+  insight: { summary: string; directives: string[] } | null,
+  variantCount?: number
 ): string {
   return `You are an expert at evolving social media content.
 
 ## Winning Content (Top Performers)
-${topVariants.map(v => `- Text: ${JSON.stringify(v.textContent)}\n  Tags: ${v.tags?.join(', ')}`).join('\n')}
+${topVariants.map(v => {
+    const texts = Object.entries(v.textContent || {}).filter(([, t]) => t).map(([p, t]) => `${p}: ${t}`).join(' | ');
+    return `- Text: ${texts}\n  Tags: ${v.tags?.join(', ')}`;
+  }).join('\n')}
 
 ## Performance Insights
 ${insight ? insight.summary : 'No insights yet.'}
@@ -75,7 +79,7 @@ ${insight ? insight.summary : 'No insights yet.'}
 ${insight ? insight.directives.map(d => `- ${d}`).join('\n') : 'None yet.'}
 
 ## Instructions
-Create evolved versions of the winning content. For each winning variant, create 2 mutations that:
+Create exactly ${variantCount || 5} total mutations from the winning content. Mutations should:
 1. Preserve what worked (the core message and approach)
 2. Apply the improvement directives
 3. Introduce small creative variations (different hook, different CTA phrasing, etc.)

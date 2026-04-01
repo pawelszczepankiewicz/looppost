@@ -4,6 +4,11 @@ import { formatDateTime, formatNumber } from '~/utils/formatters';
 
 defineProps<{
   posts: Post[];
+  campaignId: string;
+}>();
+
+const emit = defineEmits<{
+  (e: 'markDeleted', postId: string): void;
 }>();
 </script>
 
@@ -17,6 +22,7 @@ defineProps<{
           <th>Status</th>
           <th>Published</th>
           <th>Link</th>
+          <th>Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -27,6 +33,15 @@ defineProps<{
           <td class="text-muted">{{ formatDateTime(post.publishedAt) }}</td>
           <td>
             <a v-if="post.publishedUrl" :href="post.publishedUrl" target="_blank" rel="noopener">View</a>
+          </td>
+          <td>
+            <button
+              v-if="post.status === 'published'"
+              class="btn btn--sm btn--danger"
+              @click="emit('markDeleted', post.id)"
+            >
+              Mark deleted
+            </button>
           </td>
         </tr>
       </tbody>

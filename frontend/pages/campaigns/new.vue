@@ -26,9 +26,13 @@ const form = reactive({
   platforms: [] as string[],
   socialAccountIds: [] as string[],
   postsPerDay: 2,
+  variantsPerIteration: 5,
   preferredTimes: ['09:00', '14:00'],
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   autoApprove: false,
+  language: 'English',
+  imageDirection: '',
+  knowledgeBaseUrls: '',
 });
 
 // Load connected accounts
@@ -50,12 +54,21 @@ const toneOptions = [
   { label: 'Edgy', value: 'edgy' },
 ];
 
+const languageOptions = [
+  'English', 'Spanish', 'French', 'German', 'Italian', 'Portuguese',
+  'Dutch', 'Polish', 'Swedish', 'Norwegian', 'Danish', 'Finnish',
+  'Czech', 'Romanian', 'Hungarian', 'Japanese', 'Korean', 'Chinese',
+  'Arabic', 'Hindi', 'Turkish', 'Ukrainian', 'Russian',
+];
+
 async function submit() {
   try {
     const result = await create({
       ...form,
       topics: form.topics.split(',').map(t => t.trim()).filter(Boolean),
       postsPerDay: Number(form.postsPerDay),
+      variantsPerIteration: Number(form.variantsPerIteration),
+      knowledgeBaseUrls: form.knowledgeBaseUrls.split('\n').map((u: string) => u.trim()).filter(Boolean),
     });
     uiStore.showToast('Campaign created!', 'success');
     navigateTo(`/campaigns/${result.campaignId}`);
@@ -89,6 +102,7 @@ async function submit() {
         <BaseInput v-model="form.goal" label="Goal" type="textarea" placeholder="What do you want to achieve?" required />
         <BaseInput v-model="form.targetAudience" label="Target Audience" placeholder="e.g., SaaS founders, 25-45" required />
         <BaseSelect v-model="form.tone" label="Tone" :options="toneOptions" />
+        <BaseSelect v-model="form.language" label="Language" :options="languageOptions" />
       </div>
 
       <!-- Step 2: Content -->
@@ -97,6 +111,8 @@ async function submit() {
         <BaseInput v-model="form.topics" label="Topics (comma-separated)" placeholder="AI marketing, social media, automation" required />
         <BaseInput v-model="form.callToAction" label="Call to Action" placeholder="e.g., Sign up for a free trial" required />
         <BaseInput v-model="form.linkUrl" label="Link URL (optional)" type="url" placeholder="https://..." />
+        <BaseInput v-model="form.imageDirection" label="Image Direction (optional)" type="textarea" placeholder="e.g., Use flat illustrations with blue/purple palette, include abstract tech elements" />
+        <BaseInput v-model="form.knowledgeBaseUrls" label="Knowledge Base URLs (optional, one per line)" type="textarea" placeholder="https://yoursite.com/about&#10;https://yoursite.com/product" />
       </div>
 
       <!-- Step 3: Platforms -->
@@ -134,6 +150,11 @@ async function submit() {
           v-model="form.postsPerDay"
           label="Posts Per Day"
           :options="[1, 2, 3, 5, 10]"
+        />
+        <BaseSelect
+          v-model="form.variantsPerIteration"
+          label="Variants Per Iteration"
+          :options="[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]"
         />
         <BaseInput
           v-model="form.timezone"

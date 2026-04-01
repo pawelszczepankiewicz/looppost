@@ -112,7 +112,7 @@ async function mutateWinningVariants(campaignId: string, campaign: any): Promise
     .get();
   const insight = insightsSnap.empty ? null : insightsSnap.docs[0].data();
 
-  const prompt = buildMutationPrompt(topVariants, insight as any);
+  const prompt = buildMutationPrompt(topVariants, insight as any, campaign.variantsPerIteration);
 
   const response = await anthropic.messages.create({
     model: 'claude-sonnet-4-6',
@@ -129,47 +129,59 @@ async function mutateWinningVariants(campaignId: string, campaign: any): Promise
   const newIteration = campaign.iteration + 1;
   const batch = db.batch();
 
+  // Build a lookup of accountId → platform
+  const accountPlatforms: Record<string, string> = {};
+  for (const accountId of campaign.socialAccountIds || []) {
+    const accountDoc = await db.collection('social_accounts').doc(accountId).get();
+    if (!accountDoc.exists || !accountDoc.data()!.isActive) continue;
+    accountPlatforms[accountId] = accountDoc.data()!.platform;
+  }
+
+  const platforms = campaign.platforms as string[] || [];
+
   for (const mutation of parsed.mutations) {
-    const variantRef = campaignRef.collection('variants').doc();
-    batch.set(variantRef, {
-      campaignId,
-      iteration: newIteration,
-      textContent: {
-        facebook: mutation.text,
-        twitter: mutation.text,
-        linkedin: mutation.text,
-      },
-      imagePrompt: mutation.imagePrompt || null,
-      imageUrl: null,
-      imagePath: null,
-      tags: mutation.tags || [],
-      parentVariantId: mutation.parentVariantId || null,
-      status: 'generated',
-      createdAt: FieldValue.serverTimestamp(),
-    });
-
-    // Create posts for each connected account
-    for (const accountId of campaign.socialAccountIds || []) {
-      const accountDoc = await db.collection('social_accounts').doc(accountId).get();
-      if (!accountDoc.exists || !accountDoc.data()!.isActive) continue;
-
-      const postRef = campaignRef.collection('posts').doc();
-      batch.set(postRef, {
+    // Create one variant per platform (same pattern as generateVariants)
+    for (const platform of platforms) {
+      const variantRef = campaignRef.collection('variants').doc();
+      batch.set(variantRef, {
         campaignId,
-        variantId: variantRef.id,
-        orgId: campaign.orgId,
-        platform: accountDoc.data()!.platform,
-        socialAccountId: accountId,
-        platformPostId: null,
-        publishedUrl: null,
-        textContent: mutation.text,
+        iteration: newIteration,
+        textContent: {
+          facebook: platform === 'facebook' ? mutation.text : null,
+          twitter: platform === 'twitter' ? mutation.text : null,
+          linkedin: platform === 'linkedin' ? mutation.text : null,
+        },
+        imagePrompt: mutation.imagePrompt || null,
         imageUrl: null,
-        status: 'scheduled',
-        scheduledFor: FieldValue.serverTimestamp(),
-        publishedAt: null,
-        failureReason: null,
+        imagePath: null,
+        tags: mutation.tags || [],
+        parentVariantId: mutation.parentVariantId || null,
+        status: campaign.autoApprove ? 'approved' : 'generated',
         createdAt: FieldValue.serverTimestamp(),
       });
+
+      // Create posts for matching accounts
+      for (const [accountId, accountPlatform] of Object.entries(accountPlatforms)) {
+        if (accountPlatform !== platform) continue;
+
+        const postRef = campaignRef.collection('posts').doc();
+        batch.set(postRef, {
+          campaignId,
+          variantId: variantRef.id,
+          orgId: campaign.orgId,
+          platform,
+          socialAccountId: accountId,
+          platformPostId: null,
+          publishedUrl: null,
+          textContent: mutation.text,
+          imageUrl: null,
+          status: campaign.autoApprove ? 'scheduled' : 'pending_approval',
+          scheduledFor: FieldValue.serverTimestamp(),
+          publishedAt: null,
+          failureReason: null,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      }
     }
   }
 
@@ -181,11 +193,8 @@ async function mutateWinningVariants(campaignId: string, campaign: any): Promise
   await batch.commit();
   await incrementUsage(campaign.orgId, 'aiCallsThisMonth');
 
-  // Trigger image generation + publishing
+  // Trigger image generation (which triggers publishing when done)
   await pubsub.topic('image.generate').publishMessage({
-    json: { campaignId, iteration: newIteration },
-  });
-  await pubsub.topic('campaign.publish').publishMessage({
     json: { campaignId, iteration: newIteration },
   });
 }

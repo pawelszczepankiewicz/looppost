@@ -81,6 +81,10 @@ export interface Campaign {
   maxIterations: number | null;
   isSelfPromo: boolean;
   autoApprove: boolean;
+  variantsPerIteration: number;
+  language: string;
+  imageDirection: string;
+  knowledgeBaseUrls: string[];
   createdAt: Timestamp;
   updatedAt: Timestamp;
   launchedAt: Timestamp | null;
@@ -147,7 +151,7 @@ export interface Insight {
 }
 
 export const TIER_LIMITS = {
-  free: { postsPerMonth: 30, aiCallsPerMonth: 50, imagesPerMonth: 10, connectedAccounts: 1, campaignsActive: 1, platforms: ['twitter'] as string[] },
+  free: { postsPerMonth: 15, aiCallsPerMonth: 50, imagesPerMonth: 10, connectedAccounts: 1, campaignsActive: 1, platforms: ['twitter'] as string[] },
   business: { postsPerMonth: 300, aiCallsPerMonth: 500, imagesPerMonth: 100, connectedAccounts: 3, campaignsActive: 3, platforms: ['facebook', 'twitter', 'linkedin'] as string[] },
   enterprise: { postsPerMonth: 1000, aiCallsPerMonth: 1000, imagesPerMonth: 500, connectedAccounts: 10, campaignsActive: 10, platforms: ['facebook', 'twitter', 'linkedin'] as string[] },
 } as const;

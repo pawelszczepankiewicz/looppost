@@ -191,5 +191,18 @@ export function useCampaignActions() {
     }
   }
 
-  return { create, launch, pause, remove, clone, updateVariant, rename, update, isLoading, anyLoading, error };
+  async function markPostDeleted(campaignId: string, postId: string) {
+    loadingAction.value = 'markPostDeleted';
+    try {
+      const fn = httpsCallable(functions, 'markPostDeleted');
+      await fn({ campaignId, postId });
+    } catch (err: any) {
+      error.value = err.message;
+      throw err;
+    } finally {
+      loadingAction.value = null;
+    }
+  }
+
+  return { create, launch, pause, remove, clone, updateVariant, rename, update, markPostDeleted, isLoading, anyLoading, error };
 }

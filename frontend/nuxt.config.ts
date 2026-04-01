@@ -30,6 +30,7 @@ export default defineNuxtConfig({
       firebaseStorageBucket: '',
       firebaseMessagingSenderId: '',
       firebaseAppId: '',
+      firebaseMeasurementId: '',
       stripePublishableKey: '',
       functionsBaseUrl: 'https://us-central1-conmation.cloudfunctions.net',
       useEmulators: '',

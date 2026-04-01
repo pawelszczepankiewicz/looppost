@@ -14,6 +14,10 @@ export const campaignSchema = z.object({
   preferredTimes: z.array(z.string().regex(/^\d{2}:\d{2}$/)).min(1).max(6),
   timezone: z.string(),
   autoApprove: z.boolean().optional().default(false),
+  variantsPerIteration: z.number().int().min(1).max(10),
+  language: z.string().min(2).max(50).default('English'),
+  imageDirection: z.string().max(500).optional().default(''),
+  knowledgeBaseUrls: z.array(z.string().url()).max(5).optional().default([]),
 });
 
 export type CampaignInput = z.infer<typeof campaignSchema>;
@@ -27,6 +31,10 @@ export const campaignUpdateSchema = z.object({
   linkUrl: z.string().url().optional().or(z.literal('')),
   postsPerDay: z.number().int().min(1).max(10),
   autoApprove: z.boolean(),
+  variantsPerIteration: z.number().int().min(1).max(10),
+  language: z.string().min(2).max(50),
+  imageDirection: z.string().max(500),
+  knowledgeBaseUrls: z.array(z.string().url()).max(5),
 }).partial();
 
 export type CampaignUpdate = z.infer<typeof campaignUpdateSchema>;

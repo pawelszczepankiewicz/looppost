@@ -43,7 +43,7 @@ export const updateVariant = onCall(async (request) => {
     const postsSnap = await db.collection('campaigns').doc(campaignId)
       .collection('posts')
       .where('variantId', '==', variantId)
-      .where('status', '==', 'scheduled')
+      .where('status', 'in', ['scheduled', 'pending_approval'])
       .get();
 
     const batch = db.batch();

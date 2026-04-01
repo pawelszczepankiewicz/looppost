@@ -1,6 +1,6 @@
 export const TIER_LIMITS = {
   free: {
-    postsPerMonth: 30,
+    postsPerMonth: 15,
     aiCallsPerMonth: 50,
     imagesPerMonth: 10,
     connectedAccounts: 1,
@@ -53,5 +53,5 @@ export const RATE_LIMITS = {
 
 export type Platform = 'facebook' | 'twitter' | 'linkedin';
 export type CampaignStatus = 'draft' | 'active' | 'paused' | 'completed' | 'failed';
-export type PostStatus = 'scheduled' | 'pending_approval' | 'publishing' | 'published' | 'failed' | 'rate_limited' | 'canceled';
+export type PostStatus = 'scheduled' | 'pending_approval' | 'publishing' | 'published' | 'failed' | 'rate_limited' | 'canceled' | 'deleted_from_platform';
 export type VariantStatus = 'generated' | 'approved' | 'rejected' | 'published' | 'failed';
