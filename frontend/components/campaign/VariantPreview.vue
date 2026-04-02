@@ -7,7 +7,11 @@ const props = defineProps<{
   variant: PostVariant;
   campaignId: string;
   editable?: boolean;
+  selectable?: boolean;
 }>();
+
+const selected = defineModel<boolean>('selected', { default: false });
+const showPreview = ref(false);
 
 const uiStore = useUiStore();
 const { updateVariant, loading } = useCampaignActions();
@@ -66,6 +70,9 @@ async function reject() {
 <template>
   <BaseCard padding="sm" class="variant-preview">
     <div class="variant-preview__header">
+      <label v-if="selectable" class="variant-preview__checkbox">
+        <input type="checkbox" v-model="selected" />
+      </label>
       <span class="variant-preview__iteration">Iter. {{ variant.iteration }}</span>
       <CampaignStatus :status="variant.status as any" />
     </div>
@@ -113,8 +120,11 @@ async function reject() {
         <BaseButton size="sm" @click="approve" :loading="loading">Approve</BaseButton>
         <BaseButton size="sm" variant="secondary" @click="startEdit">Edit</BaseButton>
         <BaseButton size="sm" variant="danger" @click="reject" :loading="loading">Reject</BaseButton>
+        <BaseButton size="sm" variant="secondary" @click="showPreview = true">Preview</BaseButton>
       </template>
     </div>
+
+    <PostPreviewModal :open="showPreview" :variant="variant" @close="showPreview = false" />
   </BaseCard>
 </template>
 
@@ -124,6 +134,10 @@ async function reject() {
 
   &__header { @include flex-between; margin-bottom: $space-sm; }
   &__iteration { font-size: $font-size-xs; color: $color-text-muted; }
+  &__checkbox {
+    cursor: pointer;
+    input { width: 18px; height: 18px; accent-color: $color-primary; }
+  }
 
   &__content {
     margin-bottom: $space-sm;

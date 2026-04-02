@@ -4,6 +4,7 @@ import { db } from '../config/firebase';
 import { encrypt } from '../utils/encryption';
 import { randomBytes } from 'crypto';
 import { TIER_LIMITS, type Tier } from '../config/constants';
+import { logError } from '../utils/logError';
 
 async function checkOAuthLimits(orgId: string, platform: string): Promise<string | null> {
   const orgDoc = await db.collection('organizations').doc(orgId).get();
@@ -165,7 +166,7 @@ export const facebookOAuthCallback = onRequest(async (req, res) => {
 
     res.send('<script>window.opener.postMessage({type:"oauth-success",platform:"facebook"},"*");window.close();</script>');
   } catch (err) {
-    console.error('Facebook OAuth error:', err);
+    logError('facebookOAuthCallback', err, { platform: 'facebook' });
     res.send('<script>window.opener.postMessage({type:"oauth-error",platform:"facebook"},"*");window.close();</script>');
   }
 });
@@ -273,7 +274,7 @@ export const twitterOAuthCallback = onRequest(async (req, res) => {
 
     res.send('<script>window.opener.postMessage({type:"oauth-success",platform:"twitter"},"*");window.close();</script>');
   } catch (err) {
-    console.error('Twitter OAuth error:', err);
+    logError('twitterOAuthCallback', err, { platform: 'twitter' });
     res.send('<script>window.opener.postMessage({type:"oauth-error",platform:"twitter"},"*");window.close();</script>');
   }
 });
@@ -371,7 +372,7 @@ export const linkedinOAuthCallback = onRequest(async (req, res) => {
 
     res.send('<script>window.opener.postMessage({type:"oauth-success",platform:"linkedin"},"*");window.close();</script>');
   } catch (err) {
-    console.error('LinkedIn OAuth error:', err);
+    logError('linkedinOAuthCallback', err, { platform: 'linkedin' });
     res.send('<script>window.opener.postMessage({type:"oauth-error",platform:"linkedin"},"*");window.close();</script>');
   }
 });

@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { useCampaign, useCampaignActions } from '~/composables/useCampaign';
 import { useUiStore } from '~/stores/ui';
+import { useTierGate } from '~/composables/useTierGate';
 import { formatDateTime } from '~/utils/formatters';
 
 definePageMeta({ layout: 'default', middleware: ['auth'] });
+
+const { isBusinessPlus } = useTierGate();
 
 const route = useRoute();
 const campaignId = route.params.id as string;
@@ -44,6 +47,9 @@ const editForm = ref({
   imageDirection: '',
   knowledgeBaseUrls: '',
   autoApprove: false,
+  includeHashtags: false,
+  recycleTopPosts: false,
+  recycleCooldownDays: 30,
 });
 
 function openEditModal() {
@@ -61,6 +67,9 @@ function openEditModal() {
     imageDirection: campaign.value.imageDirection || '',
     knowledgeBaseUrls: (campaign.value.knowledgeBaseUrls || []).join('\n'),
     autoApprove: campaign.value.autoApprove,
+    includeHashtags: campaign.value.includeHashtags || false,
+    recycleTopPosts: campaign.value.recycleTopPosts || false,
+    recycleCooldownDays: campaign.value.recycleCooldownDays || 30,
   };
   showEditModal.value = true;
 }
@@ -86,6 +95,9 @@ async function handleUpdate() {
   const parsedUrls = form.knowledgeBaseUrls.split('\n').map((u: string) => u.trim()).filter(Boolean);
   if (JSON.stringify(parsedUrls) !== JSON.stringify(c.knowledgeBaseUrls || [])) changes.knowledgeBaseUrls = parsedUrls;
   if (form.autoApprove !== c.autoApprove) changes.autoApprove = form.autoApprove;
+  if (form.includeHashtags !== (c.includeHashtags || false)) changes.includeHashtags = form.includeHashtags;
+  if (form.recycleTopPosts !== (c.recycleTopPosts || false)) changes.recycleTopPosts = form.recycleTopPosts;
+  if (form.recycleCooldownDays !== (c.recycleCooldownDays || 30)) changes.recycleCooldownDays = form.recycleCooldownDays;
 
   if (Object.keys(changes).length === 0) {
     showEditModal.value = false;
@@ -215,6 +227,9 @@ watch(campaign, (c) => {
     isGenerating.value = true;
   }
 }, { immediate: true });
+
+// Bulk variant selection (business+ only)
+const selectedVariants = ref<string[]>([]);
 </script>
 
 <template>
@@ -265,6 +280,7 @@ watch(campaign, (c) => {
         >
           Pause
         </BaseButton>
+        <SaveAsTemplateButton v-if="isBusinessPlus" :campaign-id="campaignId" :campaign-name="campaign.name" />
         <BaseButton variant="secondary" :loading="isLoading('clone').value" :disabled="anyLoading" @click="handleClone">
           Clone
         </BaseButton>
@@ -363,6 +379,13 @@ watch(campaign, (c) => {
 
     <!-- Variants Tab -->
     <div v-if="tab === 'variants'">
+      <BulkVariantActions
+        v-if="isBusinessPlus && pendingVariants.length > 0"
+        v-model:selected="selectedVariants"
+        :campaign-id="campaignId"
+        :variants="pendingVariants"
+      />
+
       <div v-if="pendingVariants.length > 0" class="mb-lg">
         <h3 class="mb-md">Pending Review ({{ pendingVariants.length }})</h3>
         <VariantPreview
@@ -371,6 +394,9 @@ watch(campaign, (c) => {
           :variant="v"
           :campaign-id="campaignId"
           editable
+          :selectable="isBusinessPlus"
+          :selected="selectedVariants.includes(v.id)"
+          @update:selected="(val: boolean) => { if (val) { selectedVariants.push(v.id) } else { selectedVariants = selectedVariants.filter(id => id !== v.id) } }"
         />
       </div>
 
@@ -490,6 +516,32 @@ watch(campaign, (c) => {
             <span>Auto-Pilot</span>
           </label>
         </div>
+
+        <template v-if="isBusinessPlus">
+          <div class="edit-form__field">
+            <label class="edit-form__checkbox">
+              <input type="checkbox" v-model="editForm.includeHashtags" />
+              <span>Include Hashtags</span>
+            </label>
+          </div>
+
+          <div class="edit-form__field">
+            <label class="edit-form__checkbox">
+              <input type="checkbox" v-model="editForm.recycleTopPosts" />
+              <span>Content Recycling</span>
+            </label>
+          </div>
+
+          <div v-if="editForm.recycleTopPosts" class="edit-form__field">
+            <label class="edit-form__label" for="edit-cooldown">Recycle Cooldown (days)</label>
+            <select id="edit-cooldown" v-model.number="editForm.recycleCooldownDays" class="edit-form__input">
+              <option :value="14">14</option>
+              <option :value="30">30</option>
+              <option :value="60">60</option>
+              <option :value="90">90</option>
+            </select>
+          </div>
+        </template>
 
         <div style="display: flex; gap: 0.5rem; justify-content: flex-end" class="mt-lg">
           <BaseButton variant="secondary" type="button" @click="showEditModal = false">Cancel</BaseButton>

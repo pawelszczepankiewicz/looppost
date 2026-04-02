@@ -2,7 +2,10 @@
 import { useCampaignActions } from '~/composables/useCampaign';
 import { useUiStore } from '~/stores/ui';
 import { useAuthStore } from '~/stores/auth';
+import { useTierGate } from '~/composables/useTierGate';
+import { useTemplates } from '~/composables/useTemplates';
 import { where } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import type { SocialAccount } from '~/types';
 
 definePageMeta({ layout: 'default', middleware: ['auth'] });
@@ -11,6 +14,8 @@ const { create, isLoading, error } = useCampaignActions();
 const loading = isLoading('create');
 const uiStore = useUiStore();
 const authStore = useAuthStore();
+const { isBusinessPlus } = useTierGate();
+const route = useRoute();
 
 const step = ref(1);
 const totalSteps = 4;
@@ -33,6 +38,44 @@ const form = reactive({
   language: 'English',
   imageDirection: '',
   knowledgeBaseUrls: '',
+  includeHashtags: false,
+  recycleTopPosts: false,
+  recycleCooldownDays: 30,
+});
+
+// Template prefill
+onMounted(async () => {
+  const templateId = route.query.templateId as string | undefined;
+  if (templateId && isBusinessPlus.value) {
+    try {
+      const functions = getFunctions();
+      const fn = httpsCallable(functions, 'getTemplates');
+      const result = await fn({});
+      const templates = (result.data as any).templates || [];
+      const tmpl = templates.find((t: any) => t.id === templateId);
+      if (tmpl) {
+        form.name = `${tmpl.name} Campaign`;
+        form.goal = tmpl.goal || '';
+        form.targetAudience = tmpl.targetAudience || '';
+        form.tone = tmpl.tone || 'professional';
+        form.topics = (tmpl.topics || []).join(', ');
+        form.callToAction = tmpl.callToAction || '';
+        form.linkUrl = tmpl.linkUrl || '';
+        form.platforms = tmpl.platforms || [];
+        form.postsPerDay = tmpl.postsPerDay || 2;
+        form.variantsPerIteration = tmpl.variantsPerIteration || 5;
+        form.language = tmpl.language || 'English';
+        form.imageDirection = tmpl.imageDirection || '';
+        form.knowledgeBaseUrls = (tmpl.knowledgeBaseUrls || []).join('\n');
+        form.includeHashtags = tmpl.includeHashtags || false;
+        form.recycleTopPosts = tmpl.recycleTopPosts || false;
+        form.recycleCooldownDays = tmpl.recycleCooldownDays || 30;
+        uiStore.showToast('Template loaded!', 'success');
+      }
+    } catch {
+      // Silently fail template load
+    }
+  }
 });
 
 // Load connected accounts
@@ -69,6 +112,7 @@ async function submit() {
       postsPerDay: Number(form.postsPerDay),
       variantsPerIteration: Number(form.variantsPerIteration),
       knowledgeBaseUrls: form.knowledgeBaseUrls.split('\n').map((u: string) => u.trim()).filter(Boolean),
+      recycleCooldownDays: Number(form.recycleCooldownDays),
     });
     uiStore.showToast('Campaign created!', 'success');
     navigateTo(`/campaigns/${result.campaignId}`);
@@ -113,6 +157,19 @@ async function submit() {
         <BaseInput v-model="form.linkUrl" label="Link URL (optional)" type="url" placeholder="https://..." />
         <BaseInput v-model="form.imageDirection" label="Image Direction (optional)" type="textarea" placeholder="e.g., Use flat illustrations with blue/purple palette, include abstract tech elements" />
         <BaseInput v-model="form.knowledgeBaseUrls" label="Knowledge Base URLs (optional, one per line)" type="textarea" placeholder="https://yoursite.com/about&#10;https://yoursite.com/product" />
+
+        <div v-if="isBusinessPlus" class="mt-md">
+          <label style="display: flex; align-items: center; gap: 0.75rem; cursor: pointer">
+            <input type="checkbox" v-model="form.includeHashtags" />
+            <span>
+              <strong>Include Hashtags</strong>
+              <br />
+              <span class="text-muted" style="font-size: 0.8125rem">
+                AI will add 3-5 relevant, platform-appropriate hashtags to each post.
+              </span>
+            </span>
+          </label>
+        </div>
       </div>
 
       <!-- Step 3: Platforms -->
@@ -173,6 +230,26 @@ async function submit() {
               </span>
             </span>
           </label>
+        </div>
+
+        <div v-if="isBusinessPlus" class="mt-lg">
+          <label style="display: flex; align-items: center; gap: 0.75rem; cursor: pointer">
+            <input type="checkbox" v-model="form.recycleTopPosts" />
+            <span>
+              <strong>Content Recycling</strong>
+              <br />
+              <span class="text-muted" style="font-size: 0.8125rem">
+                Automatically re-post your top-performing content after a cooldown period.
+              </span>
+            </span>
+          </label>
+          <div v-if="form.recycleTopPosts" class="mt-sm" style="margin-left: 2rem">
+            <BaseSelect
+              v-model="form.recycleCooldownDays"
+              label="Cooldown Period (days)"
+              :options="[{ label: '14 days', value: 14 }, { label: '30 days', value: 30 }, { label: '60 days', value: 60 }, { label: '90 days', value: 90 }]"
+            />
+          </div>
         </div>
       </div>
 

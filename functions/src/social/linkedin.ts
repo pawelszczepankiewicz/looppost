@@ -123,7 +123,44 @@ export async function getLinkedInMetrics(
   const accountDoc = await db.collection('social_accounts').doc(accountId).get();
   const accessToken = decrypt(accountDoc.data()!.accessTokenEncrypted);
 
-  // LinkedIn share statistics
+  // Try the versioned Community Management API first (richer data)
+  try {
+    const metadataRes = await fetch(
+      `https://api.linkedin.com/rest/socialMetadata/${encodeURIComponent(platformPostId)}`,
+      {
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'LinkedIn-Version': '202401',
+          'X-Restli-Protocol-Version': '2.0.0',
+        },
+      }
+    );
+
+    if (metadataRes.ok) {
+      const meta = await metadataRes.json();
+      const stats = meta.totalShareStatistics || {};
+      return {
+        impressions: stats.impressionCount || 0,
+        reach: stats.uniqueImpressionsCount || 0,
+        clicks: stats.clickCount || 0,
+        likes: meta.reactionsCount ?? stats.likeCount ?? 0,
+        shares: meta.repostsCount ?? stats.shareCount ?? 0,
+        comments: meta.commentsCount ?? stats.commentCount ?? 0,
+      };
+    }
+
+    console.warn(
+      `LinkedIn socialMetadata ${metadataRes.status} for ${platformPostId}, ` +
+      `falling back to socialActions`
+    );
+  } catch (err) {
+    console.warn(
+      `LinkedIn socialMetadata failed for ${platformPostId}:`,
+      (err as Error).message
+    );
+  }
+
+  // Fallback: legacy socialActions endpoint
   const response = await fetch(
     `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(platformPostId)}` +
     `?count=true`,
@@ -135,10 +172,17 @@ export async function getLinkedInMetrics(
     }
   );
 
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(
+      `LinkedIn Metrics ${response.status}: ${errText.slice(0, 300)}`
+    );
+  }
+
   const data = await response.json();
 
   return {
-    impressions: 0, // LinkedIn doesn't expose impressions via this endpoint
+    impressions: 0,
     reach: 0,
     clicks: 0,
     likes: data.likesSummary?.totalLikes || 0,

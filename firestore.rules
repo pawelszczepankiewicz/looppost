@@ -89,6 +89,22 @@ service cloud.firestore {
       }
     }
 
+    // Support chats
+    match /support_chats/{chatId} {
+      allow read: if isAuth() && isOrgMember(resource.data.orgId);
+      allow create: if isAuth() && isOrgMember(request.resource.data.orgId);
+      allow update: if isAuth() && isOrgMember(resource.data.orgId);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isAuth()
+          && isOrgMember(get(/databases/$(database)/documents/support_chats/$(chatId)).data.orgId);
+        allow create: if isAuth()
+          && isOrgMember(get(/databases/$(database)/documents/support_chats/$(chatId)).data.orgId);
+        allow update, delete: if false;
+      }
+    }
+
     // Learning data
     match /learning_data/{orgId} {
       allow read: if isOrgMember(orgId);

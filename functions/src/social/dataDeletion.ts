@@ -2,6 +2,7 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../config/firebase';
 import * as crypto from 'crypto';
+import { logError } from '../utils/logError';
 
 /**
  * Facebook Data Deletion Callback
@@ -45,7 +46,7 @@ export const facebookDataDeletion = onRequest(async (req, res) => {
 
   const appSecret = process.env.FB_APP_SECRET;
   if (!appSecret) {
-    console.error('FB_APP_SECRET not configured');
+    logError('facebookDataDeletion', new Error('FB_APP_SECRET not configured'));
     res.status(500).json({ error: 'Server configuration error' });
     return;
   }
@@ -96,7 +97,7 @@ export const facebookDataDeletion = onRequest(async (req, res) => {
       confirmation_code: confirmationCode,
     });
   } catch (err) {
-    console.error('Facebook data deletion error:', err);
+    logError('facebookDataDeletion', err);
     res.status(500).json({ error: 'Deletion failed' });
   }
 });

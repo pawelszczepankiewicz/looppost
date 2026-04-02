@@ -18,6 +18,9 @@ export const campaignSchema = z.object({
   language: z.string().min(2).max(50).default('English'),
   imageDirection: z.string().max(500).optional().default(''),
   knowledgeBaseUrls: z.array(z.string().url()).max(5).optional().default([]),
+  includeHashtags: z.boolean().optional().default(false),
+  recycleTopPosts: z.boolean().optional().default(false),
+  recycleCooldownDays: z.number().int().min(1).max(365).optional().default(30),
 });
 
 export type CampaignInput = z.infer<typeof campaignSchema>;
@@ -35,6 +38,9 @@ export const campaignUpdateSchema = z.object({
   language: z.string().min(2).max(50),
   imageDirection: z.string().max(500),
   knowledgeBaseUrls: z.array(z.string().url()).max(5),
+  includeHashtags: z.boolean(),
+  recycleTopPosts: z.boolean(),
+  recycleCooldownDays: z.number().int().min(1).max(365),
 }).partial();
 
 export type CampaignUpdate = z.infer<typeof campaignUpdateSchema>;

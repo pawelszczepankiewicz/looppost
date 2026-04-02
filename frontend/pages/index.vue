@@ -166,7 +166,7 @@ definePageMeta({ layout: "blank" });
     @include flex-between;
   }
   &__logo {
-    height: 48px;
+    height: 72px;
     width: auto;
   }
 

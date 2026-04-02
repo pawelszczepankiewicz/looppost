@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import Stripe from 'stripe';
 import { db } from '../config/firebase';
 import { stripe } from '../config/stripe';
+import { logError } from '../utils/logError';
 
 const PRICE_TO_TIER: Record<string, string> = {
   'price_1TGjzGD9xHjsHM0qscSwE1dq': 'business',
@@ -63,7 +64,7 @@ export const stripeWebhook = onRequest(
         process.env.STRIPE_WEBHOOK_SECRET || ''
       );
     } catch (err) {
-      console.error('Webhook signature verification failed:', err);
+      logError('stripeWebhook', err, { eventType: 'signature_verification' });
       res.status(400).send('Signature verification failed');
       return;
     }
@@ -105,7 +106,7 @@ export const stripeWebhook = onRequest(
         }
       }
     } catch (err) {
-      console.error('Webhook processing error:', err);
+      logError('stripeWebhook', err, { eventType: event.type });
     }
 
     res.json({ received: true });

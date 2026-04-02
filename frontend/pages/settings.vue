@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth';
 import { useAuth } from '~/composables/useAuth';
+import { useTierGate } from '~/composables/useTierGate';
 import { getFirestore, doc, updateDoc } from 'firebase/firestore';
 import { getAuth, updateProfile, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { useUiStore } from '~/stores/ui';
@@ -10,6 +11,7 @@ definePageMeta({ layout: 'default', middleware: ['auth'] });
 const authStore = useAuthStore();
 const { logout } = useAuth();
 const uiStore = useUiStore();
+const { isBusinessPlus } = useTierGate();
 
 // Organization settings
 const saving = ref(false);
@@ -133,6 +135,45 @@ async function changePassword() {
   }
 }
 
+// Brand Voice
+const savingBrandVoice = ref(false);
+const brandVoice = reactive({
+  brandName: '',
+  voiceDescription: '',
+  keyPhrases: '',
+  wordsToAvoid: '',
+});
+
+watchEffect(() => {
+  if (authStore.organization?.settings?.brandVoice) {
+    const bv = authStore.organization.settings.brandVoice;
+    brandVoice.brandName = bv.brandName || '';
+    brandVoice.voiceDescription = bv.voiceDescription || '';
+    brandVoice.keyPhrases = (bv.keyPhrases || []).join(', ');
+    brandVoice.wordsToAvoid = (bv.wordsToAvoid || []).join(', ');
+  }
+});
+
+async function saveBrandVoice() {
+  savingBrandVoice.value = true;
+  try {
+    const db = getFirestore();
+    await updateDoc(doc(db, 'organizations', authStore.orgId), {
+      'settings.brandVoice': {
+        brandName: brandVoice.brandName,
+        voiceDescription: brandVoice.voiceDescription,
+        keyPhrases: brandVoice.keyPhrases.split(',').map((s: string) => s.trim()).filter(Boolean),
+        wordsToAvoid: brandVoice.wordsToAvoid.split(',').map((s: string) => s.trim()).filter(Boolean),
+      },
+    });
+    uiStore.showToast('Brand voice saved', 'success');
+  } catch (err: any) {
+    uiStore.showToast(err.message || 'Failed to save', 'error');
+  } finally {
+    savingBrandVoice.value = false;
+  }
+}
+
 // Danger zone
 const showDeleteConfirm = ref(false);
 </script>
@@ -168,6 +209,19 @@ const showDeleteConfirm = ref(false);
 
       <BaseButton :loading="saving" @click="saveOrgSettings">Save Settings</BaseButton>
     </BaseCard>
+
+    <!-- Brand Voice -->
+    <ProFeatureInline feature-name="Brand Voice" class="mb-lg">
+      <BaseCard class="mb-lg">
+        <h3 class="mb-md">Brand Voice</h3>
+        <p class="text-muted mb-md" style="font-size: 0.75rem">Define your brand's voice to automatically inject into all AI-generated content.</p>
+        <BaseInput v-model="brandVoice.brandName" label="Brand Name" placeholder="e.g., LoopPost" />
+        <BaseInput v-model="brandVoice.voiceDescription" label="Voice Description" type="textarea" placeholder="e.g., Confident, approachable, and slightly irreverent. We speak like a knowledgeable friend, not a corporation." />
+        <BaseInput v-model="brandVoice.keyPhrases" label="Key Phrases (comma-separated)" placeholder="e.g., automate your growth, AI-powered, close the loop" />
+        <BaseInput v-model="brandVoice.wordsToAvoid" label="Words to Avoid (comma-separated)" placeholder="e.g., synergy, leverage, disrupt, guru" />
+        <BaseButton :loading="savingBrandVoice" @click="saveBrandVoice">Save Brand Voice</BaseButton>
+      </BaseCard>
+    </ProFeatureInline>
 
     <!-- Change Password -->
     <BaseCard class="mb-lg">

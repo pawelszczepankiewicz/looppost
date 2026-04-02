@@ -9,11 +9,14 @@ const route = useRoute();
 const navItems = [
   { path: '/dashboard', label: 'Dashboard', icon: 'grid' },
   { path: '/campaigns', label: 'Campaigns', icon: 'zap' },
+  { path: '/calendar', label: 'Calendar', icon: 'calendar', pro: true },
+  { path: '/templates', label: 'Templates', icon: 'copy', pro: true },
   { path: '/analytics', label: 'Analytics', icon: 'bar-chart' },
   { path: '/accounts', label: 'Accounts', icon: 'link' },
-  { path: '/billing', label: 'Billing', icon: 'credit-card' },
+{ path: '/billing', label: 'Billing', icon: 'credit-card' },
   { path: '/settings', label: 'Settings', icon: 'settings' },
   { path: '/feedback', label: 'Feedback', icon: 'message-square' },
+  { path: '/support', label: 'Support', icon: 'message-circle', pro: true },
 ];
 
 function isActive(path: string) {
@@ -38,6 +41,7 @@ function isActive(path: string) {
         :class="{ 'is-active': isActive(item.path) }"
       >
         <span class="sidebar__label">{{ item.label }}</span>
+        <span v-if="item.pro && !['business', 'enterprise'].includes(authStore.tier)" class="sidebar__pro">PRO</span>
       </NuxtLink>
     </nav>
 
@@ -119,6 +123,14 @@ function isActive(path: string) {
   &__tier {
     @include brutalist-badge($color-accent-yellow);
     color: #000000;
+  }
+
+  &__pro {
+    @include brutalist-badge($color-accent-yellow);
+    color: #000000;
+    font-size: 0.625rem;
+    padding: 1px 4px;
+    margin-left: auto;
   }
 }
 </style>

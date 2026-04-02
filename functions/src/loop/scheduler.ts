@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { PubSub } from '@google-cloud/pubsub';
 import { db } from '../config/firebase';
 import { decrypt, encrypt } from '../utils/encryption';
+import { logError } from '../utils/logError';
 
 const pubsub = new PubSub();
 
@@ -101,7 +102,7 @@ export const tokenRefresh = onSchedule(
           await accountDoc.ref.update(updates);
         }
       } catch (err) {
-        console.error(`Token refresh failed for account ${accountDoc.id}:`, err);
+        logError('tokenRefresh', err, { accountId: accountDoc.id });
         await accountDoc.ref.update({
           lastError: `Token refresh failed: ${(err as Error).message}`,
         });

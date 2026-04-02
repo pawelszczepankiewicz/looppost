@@ -1,13 +1,51 @@
 <script setup lang="ts">
 import { useAnalytics } from '~/composables/useAnalytics';
+import { useTierGate } from '~/composables/useTierGate';
+import { useCampaignsStore } from '~/stores/campaigns';
+import { downloadCsv } from '~/utils/csvExport';
 
 definePageMeta({ layout: 'default', middleware: ['auth'] });
 
-const { metrics, loading, fetchMetrics } = useAnalytics();
+const { metrics, loading, fetchMetrics, bestTimes, bestTimesLoading, fetchBestTimes, benchmarks, benchmarksLoading, fetchBenchmarks } = useAnalytics();
+const { isBusinessPlus } = useTierGate();
+const campaignsStore = useCampaignsStore();
+
+const selectedBenchmarkCampaign = ref('');
+
+function onBenchmarkCampaignChange() {
+  fetchBenchmarks(selectedBenchmarkCampaign.value || undefined);
+}
 
 onMounted(() => {
   fetchMetrics();
+  campaignsStore.listen();
+  if (isBusinessPlus.value) {
+    fetchBestTimes();
+    fetchBenchmarks();
+  }
 });
+
+function exportCsv() {
+  if (!metrics.value) return;
+  const m = metrics.value;
+  const headers = ['Metric', 'Value'];
+  const rows: (string | number)[][] = [
+    ['Total Impressions', m.totalImpressions],
+    ['Total Clicks', m.totalClicks],
+    ['Total Likes', m.totalLikes],
+    ['Total Shares', m.totalShares],
+    ['Total Comments', m.totalComments],
+    ['Avg Engagement Rate', `${(m.avgEngagementRate * 100).toFixed(2)}%`],
+    ['Avg Performance Score', m.avgPerformanceScore.toFixed(2)],
+    ['Post Count', m.postCount],
+  ];
+  for (const [platform, data] of Object.entries(m.platformBreakdown)) {
+    rows.push([`${platform} — Posts`, data.posts]);
+    rows.push([`${platform} — Impressions`, data.impressions]);
+    rows.push([`${platform} — Avg Engagement`, `${(data.engagement * 100).toFixed(2)}%`]);
+  }
+  downloadCsv('analytics-export.csv', headers, rows);
+}
 </script>
 
 <template>
@@ -51,6 +89,47 @@ onMounted(() => {
           </BaseCard>
         </div>
       </BaseCard>
+      <!-- Pro Features -->
+      <ProFeatureInline feature-name="Export CSV" class="mb-lg">
+        <div style="display: flex; justify-content: flex-end" class="mb-lg">
+          <BaseButton variant="secondary" @click="exportCsv">Export CSV</BaseButton>
+        </div>
+      </ProFeatureInline>
+
+      <ProFeatureInline feature-name="Best Time to Post" class="mb-lg">
+        <BaseCard class="mb-lg">
+          <LoadingSpinner v-if="bestTimesLoading" />
+          <BestTimeHeatmap v-else-if="bestTimes" :heatmap="bestTimes" />
+          <p v-else class="text-muted">Not enough data to determine best posting times yet.</p>
+        </BaseCard>
+      </ProFeatureInline>
+
+      <ProFeatureInline feature-name="Performance Benchmarks" class="mb-lg">
+        <BaseCard class="mb-lg">
+          <div class="benchmark-controls mb-md">
+            <h3 class="benchmark-controls__title">Performance Benchmarks</h3>
+            <select
+              v-model="selectedBenchmarkCampaign"
+              class="benchmark-controls__select"
+              @change="onBenchmarkCampaignChange"
+            >
+              <option value="">Org-wide (no campaign)</option>
+              <option
+                v-for="c in campaignsStore.campaigns"
+                :key="c.id"
+                :value="c.id"
+              >{{ c.name }}</option>
+            </select>
+          </div>
+          <LoadingSpinner v-if="benchmarksLoading" />
+          <BenchmarkComparison
+            v-else-if="benchmarks"
+            :org-avg="benchmarks.orgAvg"
+            :campaign-avg="benchmarks.campaignAvg"
+          />
+          <p v-else class="text-muted">Not enough data for benchmarks yet.</p>
+        </BaseCard>
+      </ProFeatureInline>
     </template>
 
     <!-- Empty state -->
@@ -69,6 +148,35 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
+.benchmark-controls {
+  display: flex;
+  align-items: center;
+  gap: $space-md;
+
+  &__title {
+    @include heading-style;
+    font-size: $font-size-base;
+    white-space: nowrap;
+  }
+
+  &__select {
+    font-family: $font-family;
+    font-size: $font-size-sm;
+    font-weight: 700;
+    padding: $space-xs $space-md;
+    border: $border-style;
+    background: $color-surface;
+    color: $color-text;
+    cursor: pointer;
+    min-width: 200px;
+
+    &:focus {
+      outline: 2px solid $color-primary;
+      outline-offset: -2px;
+    }
+  }
+}
+
 .empty-state {
   text-align: center;
   padding: $space-xl;

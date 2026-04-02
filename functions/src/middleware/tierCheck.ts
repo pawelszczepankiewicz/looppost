@@ -3,6 +3,23 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../config/firebase';
 import { TIER_LIMITS, type Tier } from '../config/constants';
 
+const TIER_RANK: Record<string, number> = {
+  free: 0,
+  business: 1,
+  enterprise: 2,
+};
+
+export function requireTier(currentTier: string, minTier: string): void {
+  const current = TIER_RANK[currentTier] ?? 0;
+  const required = TIER_RANK[minTier] ?? 0;
+  if (current < required) {
+    throw new HttpsError(
+      'permission-denied',
+      `This feature requires ${minTier} plan or higher. Current plan: ${currentTier}.`
+    );
+  }
+}
+
 type UsageResource = 'postsPerMonth' | 'aiCallsPerMonth' | 'imagesPerMonth';
 type UsageField = 'postsThisMonth' | 'aiCallsThisMonth' | 'imagesThisMonth';
 

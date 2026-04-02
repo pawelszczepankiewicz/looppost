@@ -66,6 +66,9 @@ export const generateVariants = onMessagePublished(
       ? await scrapeUrls(campaign.knowledgeBaseUrls)
       : undefined;
 
+    // Read brand voice from org settings
+    const brandVoice = orgData.settings?.brandVoice || undefined;
+
     // Generate for each platform
     for (const platform of campaign.platforms as string[]) {
       const prompt = buildGenerationPrompt({
@@ -75,6 +78,7 @@ export const generateVariants = onMessagePublished(
         learningEntries: learningEntries as any[],
         variantCount,
         knowledgeBase,
+        brandVoice,
       });
 
       const response = await anthropic.messages.create({

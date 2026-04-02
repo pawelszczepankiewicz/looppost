@@ -28,6 +28,12 @@ export interface Organization {
     defaultLanguage: string;
     autoPublish: boolean;
     selfPromoEnabled: boolean;
+    brandVoice?: {
+      brandName: string;
+      voiceDescription: string;
+      keyPhrases: string[];
+      wordsToAvoid: string[];
+    };
   };
   usage: {
     postsThisMonth: number;
@@ -85,10 +91,36 @@ export interface Campaign {
   language: string;
   imageDirection: string;
   knowledgeBaseUrls: string[];
+  includeHashtags: boolean;
+  recycleTopPosts: boolean;
+  recycleCooldownDays: number;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   launchedAt: Timestamp | null;
   nextGenerationAt: Timestamp | null;
+}
+
+export interface CampaignTemplate {
+  id: string;
+  name: string;
+  orgId: string;
+  createdBy: string;
+  goal: string;
+  targetAudience: string;
+  tone: string;
+  topics: string[];
+  callToAction: string;
+  linkUrl: string | null;
+  platforms: Platform[];
+  postsPerDay: number;
+  variantsPerIteration: number;
+  language: string;
+  imageDirection: string;
+  knowledgeBaseUrls: string[];
+  includeHashtags: boolean;
+  recycleTopPosts: boolean;
+  recycleCooldownDays: number;
+  createdAt: Timestamp;
 }
 
 export interface PostVariant {
@@ -116,6 +148,8 @@ export interface Post {
   status: string;
   publishedAt: Timestamp | null;
   failureReason: string | null;
+  isRecycled?: boolean;
+  originalPostId?: string | null;
 }
 
 export interface AnalyticsSnapshot {

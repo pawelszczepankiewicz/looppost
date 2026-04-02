@@ -10,7 +10,7 @@ const props = defineProps<{
 
 const displayValue = computed(() => {
   if (props.format === 'percent') return `${(props.value * 100).toFixed(2)}%`;
-  if (props.format === 'raw') return props.value.toString();
+  if (props.format === 'raw') return Number.isInteger(props.value) ? props.value.toString() : props.value.toFixed(2);
   return formatNumber(props.value);
 });
 </script>

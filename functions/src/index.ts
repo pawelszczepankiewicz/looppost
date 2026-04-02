@@ -48,10 +48,15 @@ export { analyzePerformance } from './ai/analyzePerformance';
 // ─── AI Insights (Callable) ───
 export { getCampaignInsights } from './ai/generateInsights';
 
+// ─── Campaign Templates (Callable) ───
+export { saveAsTemplate, getTemplates, deleteTemplate } from './campaigns/templates';
+
 // ─── Analytics ───
 export { ingestAnalytics } from './analytics/ingest';
 export { getAggregatedAnalytics } from './analytics/aggregate';
 export { scheduledAnalyticsPull } from './analytics/scheduled';
+export { getBestTimesToPost } from './analytics/bestTimes';
+export { getPerformanceBenchmarks } from './analytics/benchmarks';
 
 // ─── Feedback ───
 export { submitFeedback } from './feedback/submit';

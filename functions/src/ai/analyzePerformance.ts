@@ -4,6 +4,7 @@ import { db } from '../config/firebase';
 import { anthropic } from '../config/claude';
 import { buildAnalysisPrompt } from './prompts/analysis';
 import { parseJsonFromText } from '../utils/helpers';
+import { logError } from '../utils/logError';
 
 async function updateLearningEntry(
   orgId: string,
@@ -59,9 +60,13 @@ export const analyzePerformance = onMessagePublished(
     for (const campaignDoc of campaignsSnap.docs) {
       const campaign = campaignDoc.data();
 
-      // Get variants for current iteration
+      // Analyze the PREVIOUS iteration's variants — they have published posts with metrics.
+      // The current iteration's variants were just created and have no analytics yet.
+      const analysisIteration = campaign.iteration - 1;
+      if (analysisIteration < 0) continue;
+
       const variantsSnap = await campaignDoc.ref.collection('variants')
-        .where('iteration', '==', campaign.iteration)
+        .where('iteration', '==', analysisIteration)
         .get();
 
       if (variantsSnap.empty) continue;
@@ -111,7 +116,7 @@ export const analyzePerformance = onMessagePublished(
 
         // Store insight
         await campaignDoc.ref.collection('insights').add({
-          iteration: campaign.iteration,
+          iteration: analysisIteration,
           type: 'performance_summary',
           summary: analysis.summary || '',
           details: {
@@ -140,7 +145,7 @@ export const analyzePerformance = onMessagePublished(
           );
         }
       } catch (err) {
-        console.error(`Analysis failed for campaign ${campaignDoc.id}:`, err);
+        logError('analyzePerformance', err, { campaignId: campaignDoc.id });
       }
     }
   }

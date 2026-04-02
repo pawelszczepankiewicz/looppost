@@ -6,6 +6,7 @@ import { getFacebookMetrics } from '../social/facebook';
 import { getTwitterMetrics } from '../social/twitter';
 import { getLinkedInMetrics } from '../social/linkedin';
 import type { Platform } from '../config/constants';
+import { logError } from '../utils/logError';
 
 const pubsub = new PubSub();
 
@@ -74,7 +75,7 @@ export const ingestAnalytics = onMessagePublished(
             pulledAt: FieldValue.serverTimestamp(),
           });
         } catch (err) {
-          console.error(`Metrics pull failed for post ${postDoc.id}:`, err);
+          logError('ingestAnalytics', err, { postId: postDoc.id });
         }
       }
     }

@@ -4,6 +4,7 @@ import { db, storage } from '../config/firebase';
 import { checkUsageLimit, incrementUsage } from '../middleware/tierCheck';
 import { buildImagePrompt } from './prompts/imagePrompts';
 import { GoogleAuth } from 'google-auth-library';
+import { logError } from '../utils/logError';
 
 const pubsub = new PubSub();
 
@@ -123,7 +124,7 @@ export const generateImages = onMessagePublished(
 
         await incrementUsage(campaign.orgId, 'imagesThisMonth');
       } catch (err) {
-        console.error(`Image generation failed for variant ${variantDoc.id}:`, err);
+        logError('generateImages', err, { variantId: variantDoc.id });
         // Non-fatal: posts publish without images
       }
     }

@@ -7,6 +7,8 @@ import { checkSafeguards } from './safeguards';
 import { buildMutationPrompt } from '../ai/prompts/analysis';
 import { parseJsonFromText } from '../utils/helpers';
 import { incrementUsage } from '../middleware/tierCheck';
+import { recycleTopPosts } from '../campaigns/recycle';
+import { logError } from '../utils/logError';
 
 const pubsub = new PubSub();
 
@@ -60,6 +62,15 @@ export const loopOrchestrator = onMessagePublished(
           await mutateWinningVariants(campaignDoc.id, campaign);
         }
 
+        // Recycle top posts if enabled
+        if (campaign.recycleTopPosts) {
+          try {
+            await recycleTopPosts(campaignDoc.id, campaign);
+          } catch (recycleErr) {
+            logError('loopOrchestrator', recycleErr, { campaignId: campaignDoc.id });
+          }
+        }
+
         // Schedule next iteration
         const hoursUntilNext = Math.max(4, 24 / (campaign.postsPerDay || 1));
         const nextGen = new Date(now.getTime() + hoursUntilNext * 60 * 60 * 1000);
@@ -69,7 +80,7 @@ export const loopOrchestrator = onMessagePublished(
           updatedAt: FieldValue.serverTimestamp(),
         });
       } catch (err) {
-        console.error(`Loop error for campaign ${campaignDoc.id}:`, err);
+        logError('loopOrchestrator', err, { campaignId: campaignDoc.id });
       }
     }
   }
