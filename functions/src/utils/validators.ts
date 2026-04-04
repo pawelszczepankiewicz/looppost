@@ -19,6 +19,8 @@ export const campaignSchema = z.object({
   imageDirection: z.string().max(500).optional().default(''),
   knowledgeBaseUrls: z.array(z.string().url()).max(5).optional().default([]),
   includeHashtags: z.boolean().optional().default(false),
+  allowTextInImage: z.boolean().optional().default(false),
+  imagePlatforms: z.array(z.enum(['facebook', 'twitter', 'linkedin'])).optional().default([]),
   recycleTopPosts: z.boolean().optional().default(false),
   recycleCooldownDays: z.number().int().min(1).max(365).optional().default(30),
 });
@@ -39,6 +41,8 @@ export const campaignUpdateSchema = z.object({
   imageDirection: z.string().max(500),
   knowledgeBaseUrls: z.array(z.string().url()).max(5),
   includeHashtags: z.boolean(),
+  allowTextInImage: z.boolean(),
+  imagePlatforms: z.array(z.enum(['facebook', 'twitter', 'linkedin'])),
   recycleTopPosts: z.boolean(),
   recycleCooldownDays: z.number().int().min(1).max(365),
 }).partial();

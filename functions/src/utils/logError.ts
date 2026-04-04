@@ -26,6 +26,7 @@ export function logError(
         Object.entries(context).filter(([, v]) => v !== undefined)
       ),
       severity,
+      checked: false,
       createdAt: FieldValue.serverTimestamp(),
     })
     .catch(() => {

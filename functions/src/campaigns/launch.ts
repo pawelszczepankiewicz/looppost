@@ -38,11 +38,16 @@ export const launchCampaign = onCall(async (request) => {
     await checkActiveCampaignLimit(ctx.orgId, ctx.tier as Tier);
   }
 
+  // Schedule next orchestrator run 24h from now — the first generation
+  // is triggered directly below, so we don't need the orchestrator to pick
+  // this campaign up until the first batch has had time to accumulate metrics.
+  const nextGen = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
   await campaignRef.update({
     status: 'active',
     launchedAt: campaign.launchedAt || FieldValue.serverTimestamp(),
     pausedAt: null,
-    nextGenerationAt: FieldValue.serverTimestamp(), // Generate immediately
+    nextGenerationAt: nextGen,
     updatedAt: FieldValue.serverTimestamp(),
   });
 

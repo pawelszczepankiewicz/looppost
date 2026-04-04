@@ -48,6 +48,8 @@ const editForm = ref({
   knowledgeBaseUrls: '',
   autoApprove: false,
   includeHashtags: false,
+  allowTextInImage: false,
+  imagePlatforms: [] as string[],
   recycleTopPosts: false,
   recycleCooldownDays: 30,
 });
@@ -68,6 +70,8 @@ function openEditModal() {
     knowledgeBaseUrls: (campaign.value.knowledgeBaseUrls || []).join('\n'),
     autoApprove: campaign.value.autoApprove,
     includeHashtags: campaign.value.includeHashtags || false,
+    allowTextInImage: campaign.value.allowTextInImage || false,
+    imagePlatforms: campaign.value.imagePlatforms || campaign.value.platforms || [],
     recycleTopPosts: campaign.value.recycleTopPosts || false,
     recycleCooldownDays: campaign.value.recycleCooldownDays || 30,
   };
@@ -96,6 +100,8 @@ async function handleUpdate() {
   if (JSON.stringify(parsedUrls) !== JSON.stringify(c.knowledgeBaseUrls || [])) changes.knowledgeBaseUrls = parsedUrls;
   if (form.autoApprove !== c.autoApprove) changes.autoApprove = form.autoApprove;
   if (form.includeHashtags !== (c.includeHashtags || false)) changes.includeHashtags = form.includeHashtags;
+  if (form.allowTextInImage !== (c.allowTextInImage || false)) changes.allowTextInImage = form.allowTextInImage;
+  if (JSON.stringify(form.imagePlatforms.sort()) !== JSON.stringify((c.imagePlatforms || c.platforms || []).sort())) changes.imagePlatforms = form.imagePlatforms;
   if (form.recycleTopPosts !== (c.recycleTopPosts || false)) changes.recycleTopPosts = form.recycleTopPosts;
   if (form.recycleCooldownDays !== (c.recycleCooldownDays || 30)) changes.recycleCooldownDays = form.recycleCooldownDays;
 
@@ -242,9 +248,9 @@ const selectedVariants = ref<string[]>([]);
   </div>
 
   <div v-else>
-    <div style="display: flex; justify-content: space-between; align-items: center" class="mb-lg">
+    <div class="campaign-header mb-lg">
       <div>
-        <div v-if="isEditingName" style="display: flex; gap: 0.5rem; align-items: center">
+        <div v-if="isEditingName" class="rename-row">
           <input
             v-model="editName"
             class="rename-input"
@@ -255,14 +261,14 @@ const selectedVariants = ref<string[]>([]);
           <BaseButton variant="secondary" @click="isEditingName = false">Cancel</BaseButton>
         </div>
         <h1 v-else class="campaign-title" @click="startRename" title="Click to rename">{{ campaign.name }}</h1>
-        <div style="display: flex; gap: 1rem; align-items: center" class="mt-sm">
+        <div class="campaign-meta mt-sm">
           <CampaignStatus :status="campaign.status" />
           <span v-if="campaign.autoApprove" class="auto-pilot-badge">Auto-Pilot</span>
           <span class="text-muted">Iteration {{ campaign.iteration }}</span>
           <span class="text-muted">{{ campaign.platforms.join(', ') }}</span>
         </div>
       </div>
-      <div style="display: flex; gap: 0.5rem">
+      <div class="campaign-header__actions">
         <BaseButton
           v-if="campaign.status === 'draft' || campaign.status === 'paused'"
           :loading="isLoading('launch').value"
@@ -341,7 +347,7 @@ const selectedVariants = ref<string[]>([]);
 
     <!-- Overview Tab -->
     <div v-if="tab === 'overview'">
-      <div style="display: flex; justify-content: flex-end" class="mb-md">
+      <div class="overview-actions mb-md">
         <BaseButton variant="secondary" @click="openEditModal">Edit</BaseButton>
       </div>
       <div class="grid-2">
@@ -424,7 +430,7 @@ const selectedVariants = ref<string[]>([]);
 
     <!-- Posts Tab -->
     <div v-if="tab === 'posts'">
-      <PerformanceTable :posts="activePosts" :campaign-id="campaignId" @mark-deleted="handleMarkPostDeleted" />
+      <PerformanceTable :posts="activePosts" :campaign-id="campaignId" :deleting="isLoading('markPostDeleted')" @mark-deleted="handleMarkPostDeleted" />
       <p v-if="activePosts.length === 0" class="text-muted">No posts yet.</p>
     </div>
 
@@ -437,7 +443,7 @@ const selectedVariants = ref<string[]>([]);
     <!-- Delete Confirmation Modal -->
     <BaseModal :open="showDeleteModal" title="Delete Campaign" @close="showDeleteModal = false">
       <p class="mb-lg">Are you sure you want to delete <strong>{{ campaign.name }}</strong>? This will permanently remove all variants, posts, and insights. This action cannot be undone.</p>
-      <div style="display: flex; gap: 0.5rem; justify-content: flex-end">
+      <div class="modal-actions">
         <BaseButton variant="secondary" @click="showDeleteModal = false">Cancel</BaseButton>
         <BaseButton variant="danger" :loading="isLoading('delete').value" @click="handleDelete">Delete Forever</BaseButton>
       </div>
@@ -491,18 +497,41 @@ const selectedVariants = ref<string[]>([]);
         </div>
 
         <div class="edit-form__field">
+          <label class="edit-form__checkbox">
+            <input type="checkbox" v-model="editForm.allowTextInImage" />
+            <span>Allow Text in Images</span>
+          </label>
+          <span class="text-muted" style="font-size: 0.75rem; margin-top: 0.25rem; display: block">
+            AI image generators often produce garbled or misspelled text. Keep this off unless you specifically need text overlays.
+          </span>
+        </div>
+
+        <div v-if="campaign!.platforms.length > 0" class="edit-form__field">
+          <label class="edit-form__label">Generate Images For</label>
+          <span class="text-muted" style="font-size: 0.75rem; margin-bottom: 0.25rem; display: block">
+            Select which platforms should get AI-generated images.
+          </span>
+          <div v-for="p in campaign!.platforms" :key="p" style="margin-bottom: 0.25rem">
+            <label class="edit-form__checkbox" style="padding-bottom: 0">
+              <input type="checkbox" :value="p" v-model="editForm.imagePlatforms" />
+              <span>{{ p.charAt(0).toUpperCase() + p.slice(1) }}</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="edit-form__field">
           <label class="edit-form__label" for="edit-kb">Knowledge Base URLs <span class="text-muted">(one per line, max 5)</span></label>
           <textarea id="edit-kb" v-model="editForm.knowledgeBaseUrls" class="edit-form__textarea" rows="3" placeholder="https://yoursite.com/about&#10;https://yoursite.com/product" />
         </div>
 
         <div class="edit-form__row">
-          <div class="edit-form__field" style="flex: 1">
+          <div class="edit-form__field edit-form__row-item">
             <label class="edit-form__label" for="edit-ppd">Posts per Day</label>
             <select id="edit-ppd" v-model.number="editForm.postsPerDay" class="edit-form__input">
               <option v-for="n in postsPerDayOptions" :key="n" :value="n">{{ n }}</option>
             </select>
           </div>
-          <div class="edit-form__field" style="flex: 1">
+          <div class="edit-form__field edit-form__row-item">
             <label class="edit-form__label" for="edit-vpi">Variants per Iteration</label>
             <select id="edit-vpi" v-model.number="editForm.variantsPerIteration" class="edit-form__input">
               <option v-for="n in 10" :key="n" :value="n">{{ n }}</option>
@@ -543,7 +572,7 @@ const selectedVariants = ref<string[]>([]);
           </div>
         </template>
 
-        <div style="display: flex; gap: 0.5rem; justify-content: flex-end" class="mt-lg">
+        <div class="modal-actions mt-lg">
           <BaseButton variant="secondary" type="button" @click="showEditModal = false">Cancel</BaseButton>
           <BaseButton type="submit" :loading="isLoading('update').value">Save Changes</BaseButton>
         </div>
@@ -786,5 +815,103 @@ const selectedVariants = ref<string[]>([]);
   font-size: $font-size-sm;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+}
+
+// --- Layout classes (replacing inline styles) ---
+
+.campaign-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: $space-md;
+}
+
+.campaign-header__actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.campaign-meta {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.rename-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.overview-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+// --- Responsive ---
+
+@media (max-width: $bp-md) {
+  .campaign-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .campaign-header__actions {
+    flex-wrap: wrap;
+
+    :deep(.btn) {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+  }
+
+  .rename-row {
+    flex-wrap: wrap;
+  }
+
+  .rename-input {
+    max-width: 100%;
+    font-size: $font-size-lg;
+  }
+
+  .tabs {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tabs__tab {
+    padding: $space-xs $space-sm;
+    font-size: $font-size-xs;
+    white-space: nowrap;
+  }
+
+  .pipeline-activity {
+    padding: $space-md;
+  }
+
+  .edit-form__row {
+    flex-direction: column;
+    gap: $space-md;
+  }
+
+  .edit-form__row-item {
+    flex: none !important;
+  }
+
+  .modal-actions {
+    flex-direction: column;
+
+    :deep(.btn) {
+      width: 100%;
+    }
+  }
 }
 </style>

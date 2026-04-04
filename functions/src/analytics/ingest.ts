@@ -17,8 +17,10 @@ const METRIC_FETCHERS: Record<Platform, (accountId: string, postId: string) => P
 };
 
 function computePerformanceScore(metrics: Record<string, number>): number {
-  const impressions = metrics.impressions || 1;
-  const engagementRate = (metrics.likes + metrics.shares + metrics.comments + metrics.clicks) / impressions;
+  const impressions = metrics.impressions;
+  const engagementRate = impressions > 0
+    ? (metrics.likes + metrics.shares + metrics.comments + metrics.clicks) / impressions
+    : 0;
 
   return Math.min(100, Math.round(
     (engagementRate * 1000) +
@@ -54,9 +56,9 @@ export const ingestAnalytics = onMessagePublished(
 
           const metrics = await fetcher(post.socialAccountId, post.platformPostId);
 
-          const impressions = metrics.impressions || 1;
-          const engagementRate =
-            (metrics.likes + metrics.shares + metrics.comments + metrics.clicks) / impressions;
+          const engagementRate = metrics.impressions > 0
+            ? (metrics.likes + metrics.shares + metrics.comments + metrics.clicks) / metrics.impressions
+            : 0;
 
           const performanceScore = computePerformanceScore(metrics);
 

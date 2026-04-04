@@ -61,6 +61,9 @@ export { getPerformanceBenchmarks } from './analytics/benchmarks';
 // ─── Feedback ───
 export { submitFeedback } from './feedback/submit';
 
+// ─── Account Management ───
+export { purgeAccount } from './account/purgeAccount';
+
 // ─── Autonomous Loop ───
 export { loopOrchestrator } from './loop/orchestrator';
 export { loopTick, monthlyUsageReset, tokenRefresh } from './loop/scheduler';

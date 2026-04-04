@@ -59,17 +59,28 @@ Analyze the performance data and identify:
 }`;
 }
 
+const PLATFORM_CONSTRAINTS: Record<string, string> = {
+  twitter: 'Maximum 280 characters. Punchy, concise language. Hashtags count toward limit.',
+  facebook: 'Optimal length: 40-80 words. Line breaks for readability. Emojis welcome. Conversational tone.',
+  linkedin: 'Professional tone. 150-300 words optimal. Formatting with line breaks and bullet points. Open with a strong hook.',
+};
+
 export function buildMutationPrompt(
   topVariants: Array<{ textContent: Record<string, string | null>; tags: string[] }>,
   insight: { summary: string; directives: string[] } | null,
-  variantCount?: number
+  platform: string,
+  variantCount?: number,
+  language?: string
 ): string {
-  return `You are an expert at evolving social media content.
+  return `You are an expert at evolving social media content for ${platform}.
+
+## Target Platform: ${platform.toUpperCase()}
+${PLATFORM_CONSTRAINTS[platform] || ''}
 
 ## Winning Content (Top Performers)
 ${topVariants.map(v => {
-    const texts = Object.entries(v.textContent || {}).filter(([, t]) => t).map(([p, t]) => `${p}: ${t}`).join(' | ');
-    return `- Text: ${texts}\n  Tags: ${v.tags?.join(', ')}`;
+    const text = v.textContent?.[platform] || Object.values(v.textContent || {}).find(t => t) || '';
+    return `- Text: ${text}\n  Tags: ${v.tags?.join(', ')}`;
   }).join('\n')}
 
 ## Performance Insights
@@ -78,18 +89,22 @@ ${insight ? insight.summary : 'No insights yet.'}
 ## Directives to Follow
 ${insight ? insight.directives.map(d => `- ${d}`).join('\n') : 'None yet.'}
 
+## Language
+Write ALL content in ${language || 'English'}.
+
 ## Instructions
-Create exactly ${variantCount || 5} total mutations from the winning content. Mutations should:
+Create exactly ${variantCount || 5} total mutations for ${platform}. Mutations should:
 1. Preserve what worked (the core message and approach)
 2. Apply the improvement directives
-3. Introduce small creative variations (different hook, different CTA phrasing, etc.)
+3. Follow the platform constraints above
+4. Introduce small creative variations (different hook, different CTA phrasing, etc.)
 
 ## Output (strict JSON, no markdown fences)
 {
   "mutations": [
     {
       "parentVariantId": "original-variant-id",
-      "text": "The mutated post text",
+      "text": "The mutated post text for ${platform}",
       "approach": "evolved-question",
       "imagePrompt": "Updated image prompt",
       "tags": ["mutation", "question", "evolved"]

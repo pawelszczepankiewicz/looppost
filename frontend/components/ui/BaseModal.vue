@@ -77,4 +77,20 @@ const emit = defineEmits<{
 .modal-enter-from, .modal-leave-to {
   opacity: 0;
 }
+
+@media (max-width: 640px) {
+  .modal-overlay {
+    padding: $space-sm;
+    align-items: flex-start;
+    padding-top: $space-lg;
+  }
+
+  .modal {
+    max-width: 100%;
+    max-height: calc(100vh - 2rem);
+
+    &__header { padding: $space-md; }
+    &__body { padding: $space-md; }
+  }
+}
 </style>

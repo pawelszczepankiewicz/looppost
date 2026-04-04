@@ -92,6 +92,8 @@ export interface Campaign {
   imageDirection: string;
   knowledgeBaseUrls: string[];
   includeHashtags: boolean;
+  allowTextInImage: boolean;
+  imagePlatforms: Platform[];
   recycleTopPosts: boolean;
   recycleCooldownDays: number;
   createdAt: Timestamp;
@@ -118,6 +120,8 @@ export interface CampaignTemplate {
   imageDirection: string;
   knowledgeBaseUrls: string[];
   includeHashtags: boolean;
+  allowTextInImage: boolean;
+  imagePlatforms: Platform[];
   recycleTopPosts: boolean;
   recycleCooldownDays: number;
   createdAt: Timestamp;

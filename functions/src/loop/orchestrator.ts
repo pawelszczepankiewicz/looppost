@@ -89,56 +89,19 @@ export const loopOrchestrator = onMessagePublished(
 async function mutateWinningVariants(campaignId: string, campaign: any): Promise<void> {
   const campaignRef = db.collection('campaigns').doc(campaignId);
 
-  // Get top-performing variants
+  // Get top-performing analytics
   const analyticsSnap = await campaignRef.collection('analytics')
     .orderBy('performanceScore', 'desc')
-    .limit(5)
+    .limit(15)
     .get();
 
   if (analyticsSnap.empty) {
-    // No analytics yet — generate fresh
-    await pubsub.topic('campaign.generate').publishMessage({
-      json: { campaignId },
-    });
+    // No analytics yet — skip this cycle. Generating without feedback
+    // would double-increment the iteration counter. The campaign will
+    // be retried on the next orchestrator tick once analytics arrive.
+    console.log(`Skipping mutation for ${campaignId}: no analytics yet`);
     return;
   }
-
-  const topVariantIds = [...new Set(analyticsSnap.docs.map(d => d.data().variantId))].slice(0, 3);
-
-  const topVariants: any[] = [];
-  for (const vid of topVariantIds) {
-    const vDoc = await campaignRef.collection('variants').doc(vid).get();
-    if (vDoc.exists) topVariants.push({ id: vid, ...vDoc.data() });
-  }
-
-  if (topVariants.length === 0) {
-    await pubsub.topic('campaign.generate').publishMessage({ json: { campaignId } });
-    return;
-  }
-
-  // Get latest insight
-  const insightsSnap = await campaignRef.collection('insights')
-    .orderBy('createdAt', 'desc')
-    .limit(1)
-    .get();
-  const insight = insightsSnap.empty ? null : insightsSnap.docs[0].data();
-
-  const prompt = buildMutationPrompt(topVariants, insight as any, campaign.variantsPerIteration);
-
-  const response = await anthropic.messages.create({
-    model: 'claude-sonnet-4-6',
-    max_tokens: 4096,
-    messages: [{ role: 'user', content: prompt }],
-  });
-
-  const content = response.content[0];
-  if (content.type !== 'text') return;
-
-  const parsed = parseJsonFromText(content.text);
-  if (!parsed?.mutations) return;
-
-  const newIteration = campaign.iteration + 1;
-  const batch = db.batch();
 
   // Build a lookup of accountId → platform
   const accountPlatforms: Record<string, string> = {};
@@ -148,11 +111,69 @@ async function mutateWinningVariants(campaignId: string, campaign: any): Promise
     accountPlatforms[accountId] = accountDoc.data()!.platform;
   }
 
-  const platforms = campaign.platforms as string[] || [];
+  // Get latest insight
+  const insightsSnap = await campaignRef.collection('insights')
+    .orderBy('createdAt', 'desc')
+    .limit(1)
+    .get();
+  const insight = insightsSnap.empty ? null : insightsSnap.docs[0].data();
 
-  for (const mutation of parsed.mutations) {
-    // Create one variant per platform (same pattern as generateVariants)
-    for (const platform of platforms) {
+  // Group analytics by platform and get top variant IDs per platform
+  const analyticsByPlatform: Record<string, string[]> = {};
+  for (const doc of analyticsSnap.docs) {
+    const data = doc.data();
+    const platform = data.platform as string;
+    if (!analyticsByPlatform[platform]) analyticsByPlatform[platform] = [];
+    analyticsByPlatform[platform].push(data.variantId);
+  }
+
+  const newIteration = campaign.iteration + 1;
+  const batch = db.batch();
+  const platforms = campaign.platforms as string[] || [];
+  const imagePlatforms: string[] = campaign.imagePlatforms?.length
+    ? campaign.imagePlatforms
+    : platforms;
+  let generatedAny = false;
+
+  // Generate mutations per platform with platform-specific context
+  for (const platform of platforms) {
+    // Get top variant IDs for this platform (deduplicated, max 3)
+    const platformVariantIds = [...new Set(analyticsByPlatform[platform] || [])].slice(0, 3);
+
+    // Fall back to overall top variants if no platform-specific analytics
+    const variantIds = platformVariantIds.length > 0
+      ? platformVariantIds
+      : [...new Set(analyticsSnap.docs.map(d => d.data().variantId))].slice(0, 3);
+
+    const topVariants: any[] = [];
+    for (const vid of variantIds) {
+      const vDoc = await campaignRef.collection('variants').doc(vid).get();
+      if (vDoc.exists) topVariants.push({ id: vid, ...vDoc.data() });
+    }
+
+    if (topVariants.length === 0) continue;
+
+    const prompt = buildMutationPrompt(
+      topVariants,
+      insight as any,
+      platform,
+      campaign.variantsPerIteration,
+      campaign.language
+    );
+
+    const response = await anthropic.messages.create({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 4096,
+      messages: [{ role: 'user', content: prompt }],
+    });
+
+    const content = response.content[0];
+    if (content.type !== 'text') continue;
+
+    const parsed = parseJsonFromText(content.text);
+    if (!parsed?.mutations) continue;
+
+    for (const mutation of parsed.mutations) {
       const variantRef = campaignRef.collection('variants').doc();
       batch.set(variantRef, {
         campaignId,
@@ -162,7 +183,7 @@ async function mutateWinningVariants(campaignId: string, campaign: any): Promise
           twitter: platform === 'twitter' ? mutation.text : null,
           linkedin: platform === 'linkedin' ? mutation.text : null,
         },
-        imagePrompt: mutation.imagePrompt || null,
+        imagePrompt: imagePlatforms.includes(platform) ? (mutation.imagePrompt || null) : null,
         imageUrl: null,
         imagePath: null,
         tags: mutation.tags || [],
@@ -194,7 +215,12 @@ async function mutateWinningVariants(campaignId: string, campaign: any): Promise
         });
       }
     }
+
+    generatedAny = true;
+    await incrementUsage(campaign.orgId, 'aiCallsThisMonth');
   }
+
+  if (!generatedAny) return;
 
   batch.update(campaignRef, {
     iteration: newIteration,
@@ -202,7 +228,6 @@ async function mutateWinningVariants(campaignId: string, campaign: any): Promise
   });
 
   await batch.commit();
-  await incrementUsage(campaign.orgId, 'aiCallsThisMonth');
 
   // Trigger image generation (which triggers publishing when done)
   await pubsub.topic('image.generate').publishMessage({

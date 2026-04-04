@@ -16,15 +16,23 @@ async function checkOAuthLimits(orgId: string, platform: string): Promise<string
     return `${platform} is not available on the ${tier} plan. Upgrade to connect this platform.`;
   }
 
-  // Check account limit
+  // Check account limit — exclude existing accounts for this platform
+  // so that reconnecting an account doesn't count against the limit.
   const limit = TIER_LIMITS[tier].connectedAccounts;
   if (limit !== -1) {
-    const snap = await db.collection('social_accounts')
+    const existingForPlatform = await db.collection('social_accounts')
+      .where('orgId', '==', orgId)
+      .where('platform', '==', platform)
+      .where('isActive', '==', true)
+      .count()
+      .get();
+    const totalActive = await db.collection('social_accounts')
       .where('orgId', '==', orgId)
       .where('isActive', '==', true)
       .count()
       .get();
-    if (snap.data().count >= limit) {
+    const netNew = totalActive.data().count - existingForPlatform.data().count;
+    if (netNew >= limit) {
       return `Connected account limit reached (${limit}). Upgrade your plan.`;
     }
   }
@@ -190,7 +198,7 @@ export const twitterOAuthStart = onRequest(async (req, res) => {
     `response_type=code` +
     `&client_id=${clientId}` +
     `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-    `&scope=tweet.read%20tweet.write%20users.read%20offline.access` +
+    `&scope=tweet.read%20tweet.write%20media.write%20users.read%20offline.access` +
     `&state=${state}` +
     `&code_challenge=${codeVerifier}` +
     `&code_challenge_method=plain`;

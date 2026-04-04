@@ -65,6 +65,13 @@ export const analyzePerformance = onMessagePublished(
       const analysisIteration = campaign.iteration - 1;
       if (analysisIteration < 0) continue;
 
+      // Skip if we already generated an insight for this iteration
+      const existingInsight = await campaignDoc.ref.collection('insights')
+        .where('iteration', '==', analysisIteration)
+        .limit(1)
+        .get();
+      if (!existingInsight.empty) continue;
+
       const variantsSnap = await campaignDoc.ref.collection('variants')
         .where('iteration', '==', analysisIteration)
         .get();

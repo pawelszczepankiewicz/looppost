@@ -56,15 +56,58 @@ export const stripeWebhook = onRequest(
       return;
     }
 
+    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+    if (!webhookSecret) {
+      console.error('[stripeWebhook] STRIPE_WEBHOOK_SECRET env var is not set');
+      res.status(500).send('Webhook not configured');
+      return;
+    }
+
+    // Firebase Functions v2 may deliver rawBody as a Buffer or the body
+    // may already be parsed into an object. Stripe needs the raw string.
+    let payload: string | Buffer;
+    if (Buffer.isBuffer(req.rawBody)) {
+      payload = req.rawBody;
+    } else if (typeof req.rawBody === 'string') {
+      payload = req.rawBody;
+    } else if (req.body) {
+      // rawBody not available — reconstruct from parsed body.
+      // This can subtly differ from the original, but it's the best
+      // we can do when the framework already consumed the raw stream.
+      payload = JSON.stringify(req.body);
+    } else {
+      console.error('[stripeWebhook] No request body available');
+      res.status(400).send('No body');
+      return;
+    }
+
+    // Silently ignore Stripe test-mode events hitting the live endpoint.
+    // They carry a different signing secret and will always fail verification.
+    try {
+      const bodyObj = typeof payload === 'string'
+        ? JSON.parse(payload)
+        : JSON.parse(payload.toString('utf8'));
+      if (bodyObj.livemode === false) {
+        res.json({ received: true, skipped: 'test-mode event' });
+        return;
+      }
+    } catch { /* not JSON — let constructEvent handle it */ }
+
     let event: Stripe.Event;
     try {
       event = stripe.webhooks.constructEvent(
-        req.rawBody,
+        payload,
         sig,
-        process.env.STRIPE_WEBHOOK_SECRET || ''
+        webhookSecret
       );
     } catch (err) {
-      logError('stripeWebhook', err, { eventType: 'signature_verification' });
+      logError('stripeWebhook', err, {
+        eventType: 'signature_verification',
+        secretPrefix: webhookSecret.slice(0, 10),
+        sigHeader: sig.slice(0, 30),
+        payloadType: typeof payload,
+        payloadIsBuffer: String(Buffer.isBuffer(payload)),
+      });
       res.status(400).send('Signature verification failed');
       return;
     }

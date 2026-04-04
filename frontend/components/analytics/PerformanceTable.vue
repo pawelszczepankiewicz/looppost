@@ -5,7 +5,10 @@ import { formatDateTime, formatNumber } from '~/utils/formatters';
 defineProps<{
   posts: Post[];
   campaignId: string;
+  deleting?: boolean;
 }>();
+
+const deletingPostId = ref<string | null>(null);
 
 const emit = defineEmits<{
   (e: 'markDeleted', postId: string): void;
@@ -36,11 +39,12 @@ const emit = defineEmits<{
           </td>
           <td>
             <button
-              v-if="post.status === 'published'"
+              v-if="post.status === 'published' || post.status === 'failed'"
               class="btn btn--sm btn--danger"
-              @click="emit('markDeleted', post.id)"
+              :disabled="deleting && deletingPostId === post.id"
+              @click="deletingPostId = post.id; emit('markDeleted', post.id)"
             >
-              Mark deleted
+              {{ deleting && deletingPostId === post.id ? 'Deleting...' : 'Mark deleted' }}
             </button>
           </td>
         </tr>
@@ -52,10 +56,12 @@ const emit = defineEmits<{
 <style lang="scss" scoped>
 .perf-table {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 
   table {
     width: 100%;
     border-collapse: collapse;
+    min-width: 600px;
   }
 
   th, td {
@@ -81,5 +87,18 @@ const emit = defineEmits<{
   }
 
   &__platform { text-transform: capitalize; }
+}
+
+@media (max-width: 640px) {
+  .perf-table {
+    th, td {
+      padding: $space-xs $space-sm;
+      font-size: $font-size-xs;
+    }
+
+    &__content {
+      max-width: 150px;
+    }
+  }
 }
 </style>

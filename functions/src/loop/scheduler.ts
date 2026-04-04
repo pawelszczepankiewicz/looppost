@@ -21,19 +21,29 @@ export const loopTick = onSchedule(
 export const monthlyUsageReset = onSchedule(
   { schedule: '0 0 1 * *', timeoutSeconds: 120 },
   async () => {
-    const orgsSnap = await db.collection('organizations').get();
-    const batch = db.batch();
+    try {
+      const orgsSnap = await db.collection('organizations').get();
 
-    for (const orgDoc of orgsSnap.docs) {
-      batch.update(orgDoc.ref, {
-        'usage.postsThisMonth': 0,
-        'usage.aiCallsThisMonth': 0,
-        'usage.imagesThisMonth': 0,
-        'usage.usageResetAt': FieldValue.serverTimestamp(),
-      });
+      // Firestore batches have a 500-operation limit — chunk accordingly
+      const BATCH_SIZE = 499;
+      for (let i = 0; i < orgsSnap.docs.length; i += BATCH_SIZE) {
+        const batch = db.batch();
+        const chunk = orgsSnap.docs.slice(i, i + BATCH_SIZE);
+
+        for (const orgDoc of chunk) {
+          batch.update(orgDoc.ref, {
+            'usage.postsThisMonth': 0,
+            'usage.aiCallsThisMonth': 0,
+            'usage.imagesThisMonth': 0,
+            'usage.usageResetAt': FieldValue.serverTimestamp(),
+          });
+        }
+
+        await batch.commit();
+      }
+    } catch (err) {
+      logError('monthlyUsageReset', err);
     }
-
-    await batch.commit();
   }
 );
 
@@ -100,6 +110,13 @@ export const tokenRefresh = onSchedule(
           }
 
           await accountDoc.ref.update(updates);
+        } else {
+          // API returned an error (e.g. invalid_grant, expired refresh token)
+          const errMsg = newTokenData?.error_description || newTokenData?.error || 'No access_token in refresh response';
+          logError('tokenRefresh', new Error(errMsg), { accountId: accountDoc.id, platform: account.platform }, 'warn');
+          await accountDoc.ref.update({
+            lastError: `Token refresh failed: ${errMsg}`,
+          });
         }
       } catch (err) {
         logError('tokenRefresh', err, { accountId: accountDoc.id });

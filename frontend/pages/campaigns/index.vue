@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import { useCampaignsStore } from '~/stores/campaigns';
+import { useAuthStore } from '~/stores/auth';
+import { TIER_LIMITS } from '~/types';
 
 definePageMeta({ layout: 'default', middleware: ['auth'] });
 
 const campaignsStore = useCampaignsStore();
+const authStore = useAuthStore();
 const filter = ref<'all' | 'active' | 'draft' | 'paused'>('all');
+
+const campaignLimit = computed(() => TIER_LIMITS[authStore.tier].campaignsActive);
+const atLimit = computed(() => campaignLimit.value !== -1 && campaignsStore.activeCampaigns.length >= campaignLimit.value);
 
 onMounted(() => {
   campaignsStore.listen();
@@ -23,7 +29,10 @@ const filteredCampaigns = computed(() => {
   <div>
     <div style="display: flex; justify-content: space-between; align-items: center" class="mb-lg">
       <h1>Campaigns</h1>
-      <BaseButton @click="navigateTo('/campaigns/new')">New Campaign</BaseButton>
+      <BaseButton :disabled="atLimit" @click="navigateTo('/campaigns/new')">
+        New Campaign
+        <span v-if="atLimit" style="font-size: 0.65rem; margin-left: 0.25rem">(Limit)</span>
+      </BaseButton>
     </div>
 
     <!-- Filter tabs -->

@@ -46,6 +46,8 @@ export const createCampaign = onCall(async (request) => {
     imageDirection: validated.imageDirection || '',
     knowledgeBaseUrls: validated.knowledgeBaseUrls || [],
     includeHashtags: validated.includeHashtags || false,
+    allowTextInImage: validated.allowTextInImage || false,
+    imagePlatforms: validated.imagePlatforms?.length ? validated.imagePlatforms : validated.platforms,
     recycleTopPosts: validated.recycleTopPosts || false,
     recycleCooldownDays: validated.recycleCooldownDays || 30,
     createdAt: FieldValue.serverTimestamp(),

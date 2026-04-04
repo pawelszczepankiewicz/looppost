@@ -1,40 +1,40 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../config/firebase';
 import { decrypt } from '../utils/encryption';
+import { logError } from '../utils/logError';
 
 interface PublishResult {
   platformPostId: string;
   publishedUrl: string;
 }
 
-async function registerLinkedInImageUpload(
+async function initializeLinkedInImageUpload(
   accessToken: string,
   authorUrn: string
-): Promise<{ uploadUrl: string; asset: string }> {
-  const response = await fetch('https://api.linkedin.com/v2/assets?action=registerUpload', {
+): Promise<{ uploadUrl: string; imageUrn: string }> {
+  const response = await fetch('https://api.linkedin.com/rest/images?action=initializeUpload', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
+      'LinkedIn-Version': '202504',
     },
     body: JSON.stringify({
-      registerUploadRequest: {
-        recipes: ['urn:li:digitalmediaRecipe:feedshare-image'],
+      initializeUploadRequest: {
         owner: authorUrn,
-        serviceRelationships: [{
-          relationshipType: 'OWNER',
-          identifier: 'urn:li:userGeneratedContent',
-        }],
       },
     }),
   });
 
-  const data = await response.json();
-  const uploadMechanism = data.value.uploadMechanism['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'];
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`LinkedIn Image Init ${response.status}: ${errText}`);
+  }
 
+  const data = await response.json();
   return {
-    uploadUrl: uploadMechanism.uploadUrl,
-    asset: data.value.asset,
+    uploadUrl: data.value.uploadUrl,
+    imageUrn: data.value.image,
   };
 }
 
@@ -48,71 +48,81 @@ export async function publishToLinkedIn(
   const accessToken = decrypt(account.accessTokenEncrypted);
   const authorUrn = `urn:li:person:${account.platformUserId}`;
 
-  let mediaAsset: string | undefined;
+  let imageUrn: string | undefined;
 
   if (imageUrl) {
-    const { uploadUrl, asset } = await registerLinkedInImageUpload(accessToken, authorUrn);
+    try {
+      const { uploadUrl, imageUrn: urn } = await initializeLinkedInImageUpload(accessToken, authorUrn);
 
-    // Download image and upload to LinkedIn
-    const imageResponse = await fetch(imageUrl);
-    const imageBuffer = Buffer.from(await imageResponse.arrayBuffer());
+      // Download image and upload to LinkedIn
+      const imageResponse = await fetch(imageUrl);
+      const imageBuffer = Buffer.from(await imageResponse.arrayBuffer());
 
-    await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'Content-Type': 'image/png',
-      },
-      body: imageBuffer,
-    });
+      const uploadRes = await fetch(uploadUrl, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'image/png',
+        },
+        body: imageBuffer,
+      });
 
-    mediaAsset = asset;
+      if (!uploadRes.ok) {
+        logError('publishToLinkedIn', new Error(`Image upload PUT ${uploadRes.status}`), { accountId }, 'warn');
+      } else {
+        imageUrn = urn;
+      }
+    } catch (err) {
+      // Non-fatal: publish text-only if image upload fails
+      logError('publishToLinkedIn', err, { accountId, step: 'imageUpload' }, 'warn');
+    }
   }
 
-  const shareBody: Record<string, unknown> = {
+  const postBody: Record<string, unknown> = {
     author: authorUrn,
+    commentary: text,
+    visibility: 'PUBLIC',
+    distribution: {
+      feedDistribution: 'MAIN_FEED',
+    },
     lifecycleState: 'PUBLISHED',
-    specificContent: {
-      'com.linkedin.ugc.ShareContent': {
-        shareCommentary: { text },
-        shareMediaCategory: mediaAsset ? 'IMAGE' : 'NONE',
-        ...(mediaAsset ? {
-          media: [{
-            status: 'READY',
-            media: mediaAsset,
-          }],
-        } : {}),
-      },
-    },
-    visibility: {
-      'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC',
-    },
   };
 
-  const response = await fetch('https://api.linkedin.com/v2/ugcPosts', {
+  if (imageUrn) {
+    postBody.content = {
+      media: {
+        id: imageUrn,
+      },
+    };
+  }
+
+  const response = await fetch('https://api.linkedin.com/rest/posts', {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
+      'LinkedIn-Version': '202504',
       'X-Restli-Protocol-Version': '2.0.0',
     },
-    body: JSON.stringify(shareBody),
+    body: JSON.stringify(postBody),
   });
 
-  const data = await response.json();
-  if (data.status && data.status >= 400) {
-    throw new Error(`LinkedIn API: ${data.message || 'Unknown error'}`);
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`LinkedIn API ${response.status}: ${errText}`);
   }
+
+  // The POST /rest/posts returns the post URN in the x-restli-id header
+  const postUrn = response.headers.get('x-restli-id') || '';
 
   await accountDoc.ref.update({
     lastPublishedAt: FieldValue.serverTimestamp(),
     lastError: null,
   });
 
-  const postId = data.id;
   return {
-    platformPostId: postId,
-    publishedUrl: `https://www.linkedin.com/feed/update/${postId}`,
+    platformPostId: postUrn,
+    publishedUrl: `https://www.linkedin.com/feed/update/${postUrn}`,
   };
 }
 
@@ -123,70 +133,71 @@ export async function getLinkedInMetrics(
   const accountDoc = await db.collection('social_accounts').doc(accountId).get();
   const accessToken = decrypt(accountDoc.data()!.accessTokenEncrypted);
 
-  // Try the versioned Community Management API first (richer data)
+  const restHeaders = {
+    'Authorization': `Bearer ${accessToken}`,
+    'LinkedIn-Version': '202504',
+    'X-Restli-Protocol-Version': '2.0.0',
+  };
+
+  let likes = 0;
+  let comments = 0;
+  let shares = 0;
+
+  // 1. Try /rest/socialMetadata — returns reactions, comments, reposts in one call
   try {
     const metadataRes = await fetch(
       `https://api.linkedin.com/rest/socialMetadata/${encodeURIComponent(platformPostId)}`,
-      {
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'LinkedIn-Version': '202401',
-          'X-Restli-Protocol-Version': '2.0.0',
-        },
-      }
+      { headers: restHeaders }
     );
 
     if (metadataRes.ok) {
       const meta = await metadataRes.json();
-      const stats = meta.totalShareStatistics || {};
-      return {
-        impressions: stats.impressionCount || 0,
-        reach: stats.uniqueImpressionsCount || 0,
-        clicks: stats.clickCount || 0,
-        likes: meta.reactionsCount ?? stats.likeCount ?? 0,
-        shares: meta.repostsCount ?? stats.shareCount ?? 0,
-        comments: meta.commentsCount ?? stats.commentCount ?? 0,
-      };
+      // reactionSummaries is an array of { reactionType, count }
+      if (meta.reactionSummaries) {
+        likes = meta.reactionSummaries.reduce((sum: number, r: { count?: number }) => sum + (r.count || 0), 0);
+      }
+      comments = meta.commentSummary?.totalFirstLevelComments || meta.commentsCount || 0;
+      shares = meta.repostsCount || 0;
+
+      return { impressions: 0, reach: 0, clicks: 0, likes, shares, comments };
     }
 
-    console.warn(
-      `LinkedIn socialMetadata ${metadataRes.status} for ${platformPostId}, ` +
-      `falling back to socialActions`
-    );
+    logError('getLinkedInMetrics', new Error(`socialMetadata returned ${metadataRes.status}`), { platformPostId, step: 'socialMetadata' }, 'warn');
   } catch (err) {
-    console.warn(
-      `LinkedIn socialMetadata failed for ${platformPostId}:`,
-      (err as Error).message
-    );
+    logError('getLinkedInMetrics', err, { platformPostId, step: 'socialMetadata' }, 'warn');
   }
 
-  // Fallback: legacy socialActions endpoint
-  const response = await fetch(
-    `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(platformPostId)}` +
-    `?count=true`,
-    {
-      headers: {
-        'Authorization': `Bearer ${accessToken}`,
-        'X-Restli-Protocol-Version': '2.0.0',
-      },
+  // 2. Fallback: /rest/reactions FINDER — available with w_member_social scope
+  try {
+    const reactionsRes = await fetch(
+      `https://api.linkedin.com/rest/reactions/(entity:${encodeURIComponent(platformPostId)})?q=entity&count=0`,
+      { headers: restHeaders }
+    );
+
+    if (reactionsRes.ok) {
+      const data = await reactionsRes.json();
+      likes = data.paging?.total || data.elements?.length || 0;
+    } else {
+      logError('getLinkedInMetrics', new Error(`reactions FINDER returned ${reactionsRes.status}`), { platformPostId, step: 'reactions' }, 'warn');
     }
-  );
-
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(
-      `LinkedIn Metrics ${response.status}: ${errText.slice(0, 300)}`
-    );
+  } catch (err) {
+    logError('getLinkedInMetrics', err, { platformPostId, step: 'reactions' }, 'warn');
   }
 
-  const data = await response.json();
+  // 3. Fallback: /rest/comments FINDER for comment count
+  try {
+    const commentsRes = await fetch(
+      `https://api.linkedin.com/rest/socialActions/${encodeURIComponent(platformPostId)}/comments?count=0`,
+      { headers: restHeaders }
+    );
 
-  return {
-    impressions: 0,
-    reach: 0,
-    clicks: 0,
-    likes: data.likesSummary?.totalLikes || 0,
-    shares: data.sharesSummary?.totalShares || 0,
-    comments: data.commentsSummary?.totalFirstLevelComments || 0,
-  };
+    if (commentsRes.ok) {
+      const data = await commentsRes.json();
+      comments = data.paging?.total || data.elements?.length || 0;
+    }
+  } catch (err) {
+    logError('getLinkedInMetrics', err, { platformPostId, step: 'comments' }, 'warn');
+  }
+
+  return { impressions: 0, reach: 0, clicks: 0, likes, shares, comments };
 }

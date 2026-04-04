@@ -28,8 +28,9 @@ export const markPostDeleted = onCall(async (request) => {
     throw new HttpsError('not-found', 'Post not found');
   }
 
-  if (postDoc.data()!.status !== 'published') {
-    throw new HttpsError('failed-precondition', 'Only published posts can be marked as deleted');
+  const allowedStatuses = ['published', 'failed', 'rate_limited'];
+  if (!allowedStatuses.includes(postDoc.data()!.status)) {
+    throw new HttpsError('failed-precondition', 'Post cannot be deleted in its current status');
   }
 
   const post = postDoc.data()!;

@@ -4,6 +4,7 @@ import { useAuth } from '~/composables/useAuth';
 import { useTierGate } from '~/composables/useTierGate';
 import { getFirestore, doc, updateDoc } from 'firebase/firestore';
 import { getAuth, updateProfile, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useUiStore } from '~/stores/ui';
 
 definePageMeta({ layout: 'default', middleware: ['auth'] });
@@ -174,8 +175,34 @@ async function saveBrandVoice() {
   }
 }
 
-// Danger zone
-const showDeleteConfirm = ref(false);
+// Danger zone — Purge Account
+const showPurgeModal = ref(false);
+const purgeConfirmName = ref('');
+const purging = ref(false);
+
+async function handlePurge() {
+  if (!authStore.organization) return;
+  if (purgeConfirmName.value.trim().toLowerCase() !== authStore.organization.name.trim().toLowerCase()) {
+    uiStore.showToast('Organization name does not match', 'error');
+    return;
+  }
+
+  purging.value = true;
+  try {
+    const functions = getFunctions();
+    const fn = httpsCallable(functions, 'purgeAccount');
+    const result = await fn({ confirmName: purgeConfirmName.value });
+    const data = result.data as { deletedCampaigns: number };
+    uiStore.showToast(`Account purged. ${data.deletedCampaigns} campaign(s) deleted.`, 'success');
+    showPurgeModal.value = false;
+    purgeConfirmName.value = '';
+    navigateTo('/dashboard');
+  } catch (err: any) {
+    uiStore.showToast(err.message || 'Failed to purge account', 'error');
+  } finally {
+    purging.value = false;
+  }
+}
 </script>
 
 <template>
@@ -235,7 +262,16 @@ const showDeleteConfirm = ref(false);
     <!-- Danger Zone -->
     <BaseCard class="danger-zone">
       <h3 class="mb-md">Danger Zone</h3>
-      <div style="display: flex; justify-content: space-between; align-items: center">
+
+      <div class="danger-zone__item">
+        <div>
+          <p style="font-weight: 700">Purge Account</p>
+          <p class="text-muted" style="font-size: 0.75rem">Delete all campaigns, variants, posts, analytics, insights, and templates. Connected accounts and settings are preserved.</p>
+        </div>
+        <BaseButton variant="danger" @click="showPurgeModal = true">Purge</BaseButton>
+      </div>
+
+      <div class="danger-zone__item">
         <div>
           <p style="font-weight: 700">Sign Out</p>
           <p class="text-muted" style="font-size: 0.75rem">Sign out of your account on this device.</p>
@@ -243,6 +279,32 @@ const showDeleteConfirm = ref(false);
         <BaseButton variant="danger" @click="logout">Sign Out</BaseButton>
       </div>
     </BaseCard>
+
+    <!-- Purge Confirmation Modal -->
+    <BaseModal :open="showPurgeModal" title="Purge Account" @close="showPurgeModal = false">
+      <p class="mb-md" style="font-weight: 700; color: var(--color-danger, #ff3333)">
+        This will permanently delete all your campaigns, posts, analytics, insights, and templates.
+      </p>
+      <p class="mb-md text-muted" style="font-size: 0.8125rem">
+        Your connected social accounts and organization settings will be preserved. This action cannot be undone.
+      </p>
+      <BaseInput
+        v-model="purgeConfirmName"
+        :label="`Type your organization name to confirm: ${authStore.organization?.name || ''}`"
+        :placeholder="authStore.organization?.name || ''"
+      />
+      <div class="modal-actions mt-lg">
+        <BaseButton variant="secondary" @click="showPurgeModal = false; purgeConfirmName = ''">Cancel</BaseButton>
+        <BaseButton
+          variant="danger"
+          :loading="purging"
+          :disabled="purgeConfirmName.trim().toLowerCase() !== (authStore.organization?.name || '').trim().toLowerCase()"
+          @click="handlePurge"
+        >
+          Purge Everything
+        </BaseButton>
+      </div>
+    </BaseModal>
   </div>
 </template>
 
@@ -267,5 +329,39 @@ const showDeleteConfirm = ref(false);
 .danger-zone {
   border-color: $color-danger;
   border-width: 2px;
+
+  &__item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+
+    & + & {
+      margin-top: $space-lg;
+      padding-top: $space-lg;
+      border-top: 1px solid $color-border;
+    }
+  }
+}
+
+.modal-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+@media (max-width: 640px) {
+  .danger-zone__item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .modal-actions {
+    flex-direction: column;
+
+    :deep(.btn) {
+      width: 100%;
+    }
+  }
 }
 </style>

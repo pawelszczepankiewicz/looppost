@@ -39,6 +39,8 @@ const form = reactive({
   imageDirection: '',
   knowledgeBaseUrls: '',
   includeHashtags: false,
+  allowTextInImage: false,
+  imagePlatforms: [] as string[],
   recycleTopPosts: false,
   recycleCooldownDays: 30,
 });
@@ -68,6 +70,7 @@ onMounted(async () => {
         form.imageDirection = tmpl.imageDirection || '';
         form.knowledgeBaseUrls = (tmpl.knowledgeBaseUrls || []).join('\n');
         form.includeHashtags = tmpl.includeHashtags || false;
+        form.allowTextInImage = tmpl.allowTextInImage || false;
         form.recycleTopPosts = tmpl.recycleTopPosts || false;
         form.recycleCooldownDays = tmpl.recycleCooldownDays || 30;
         uiStore.showToast('Template loaded!', 'success');
@@ -156,6 +159,34 @@ async function submit() {
         <BaseInput v-model="form.callToAction" label="Call to Action" placeholder="e.g., Sign up for a free trial" required />
         <BaseInput v-model="form.linkUrl" label="Link URL (optional)" type="url" placeholder="https://..." />
         <BaseInput v-model="form.imageDirection" label="Image Direction (optional)" type="textarea" placeholder="e.g., Use flat illustrations with blue/purple palette, include abstract tech elements" />
+        <div class="mt-md">
+          <label style="display: flex; align-items: center; gap: 0.75rem; cursor: pointer">
+            <input type="checkbox" v-model="form.allowTextInImage" />
+            <span>
+              <strong>Allow Text in Images</strong>
+              <br />
+              <span class="text-muted" style="font-size: 0.8125rem">
+                By default, AI-generated images contain no text. Enable this to allow text overlays, but note that AI image generators often produce garbled or misspelled text.
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div v-if="form.platforms.length > 0" class="mt-md">
+          <label style="font-size: 0.875rem; font-weight: 500; margin-bottom: 0.5rem; display: block">
+            Generate Images For
+          </label>
+          <span class="text-muted" style="font-size: 0.8125rem; display: block; margin-bottom: 0.5rem">
+            Select which platforms should get AI-generated images. Unselected platforms will post text only.
+          </span>
+          <div v-for="p in form.platforms" :key="p" class="mb-xs">
+            <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer">
+              <input type="checkbox" :value="p" v-model="form.imagePlatforms" />
+              {{ p.charAt(0).toUpperCase() + p.slice(1) }}
+            </label>
+          </div>
+        </div>
+
         <BaseInput v-model="form.knowledgeBaseUrls" label="Knowledge Base URLs (optional, one per line)" type="textarea" placeholder="https://yoursite.com/about&#10;https://yoursite.com/product" />
 
         <div v-if="isBusinessPlus" class="mt-md">
